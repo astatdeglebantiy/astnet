@@ -44,10 +44,11 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Select and pin compact Ed25519 implementation (CI passed)
 - [x] Implement persistent key initialization and public ID display (CI passed)
 - [x] Specify canonical wire format v2
-- [x] Implement initial mutual authenticated discovery (CI validation pending)
-- [x] Add bounded pending handshake state and replay test (CI validation pending)
-- [x] Add bounded in-memory neighbor table and periodic automatic discovery (CI validation pending)
-- [ ] Validate CI and hardware
+- [x] Implement initial mutual authenticated discovery (CI passed)
+- [x] Add bounded pending handshake state and replay test (CI passed)
+- [x] Add bounded in-memory neighbor table and periodic automatic discovery (CI passed)
+- [x] Validate CI and physical discovery/loss detection (Samsung Ethernet and Acer Wi-Fi, reported by project owner)
+- [ ] Verify numbered release assets and installation
 
 ## Release tooling
 

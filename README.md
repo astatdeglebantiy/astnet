@@ -22,7 +22,7 @@ sudo apt install curl jq
 Download the updater:
 
 ```sh
-curl -fL https://raw.githubusercontent.com/astatdeglebantiy/astnet/9c48ae7b7431e33976c33c8088b104bb8bda19d247fdafb12f5d2f7ddd989f4f/tools/astnet-update -o astnet-update
+curl -fL https://raw.githubusercontent.com/astatdeglebantiy/astnet/d11d9783e827460d5e3d8f271d5456e532e8b01fc158708dee88d09a3f1233ea/tools/astnet-update -o astnet-update
 ```
 
 Review the downloaded script before granting root access. Install the updater and the latest numbered release:
@@ -46,9 +46,11 @@ The updater selects your CPU architecture automatically, verifies the archive ch
 
 ## Run a node
 
+The following instructions require version 0.0.2 or later. Check the version after installation.
+
 Connect two Linux devices to an isolated LAN you control. Choose an active Ethernet or Wi-Fi interface from the output of ip -br link.
 
-### Development channel (0.0.2)
+### ASTNet 0.0.2 — Discovery & Identity
 
 On each device, replacing eth0 with its actual interface:
 
@@ -56,9 +58,9 @@ On each device, replacing eth0 with its actual interface:
 sudo astnet run eth0
 ```
 
-The continuous run mode becomes available in nightly after its CI passes. Nodes generate their own permanent Ed25519 identity on first launch and discover one another automatically. Logs report Authenticated, Moved and Lost events. Ctrl-C stops the process.
+Nodes generate their own permanent Ed25519 identity on first launch and discover one another automatically. Logs report Authenticated, Moved and Lost events. Ctrl-C stops the process.
 
-### Numbered release (0.0.1 — First Contact)
+### Legacy version (0.0.1 — First Contact)
 
 On one device:
 
@@ -72,7 +74,7 @@ On another:
 sudo astnet discover eth0
 ```
 
-This release only supports unauthenticated local discovery. Wire versions 1 and 2 are incompatible. Use the same channel on both devices.
+This release only supports unauthenticated local discovery. Wire versions 1 and 2 are incompatible. Use compatible versions on both devices.
 
 ## Update
 
@@ -87,14 +89,14 @@ Stop running nodes before switching versions. The updater does not restart proce
 ## Project status
 
 - **0.0.1 — First Contact:** Ethernet discovery, physically tested over DIR-300 B5 (Ethernet ↔ Wi-Fi).
-- **0.0.2 — Discovery & Identity:** persistent Ed25519 identities, authenticated discovery, automatic neighbor tracking in development.
+- **0.0.2 — Discovery & Identity:** persistent Ed25519 identities, authenticated discovery, automatic neighbor tracking; CI and physical discovery/loss tests passed.
 - Routing, reliable transport, replicated information and services are future milestones.
 
-The development neighbor table is limited to 128 entries; peers expire after 20 seconds without a verified handshake. This is experimental software, not a production network or a replacement for the Internet yet. Authentication does not establish trust or encryption.
+The neighbor table is limited to 128 entries; peers expire after 20 seconds without a verified handshake. This is experimental software, not a production network or a replacement for the Internet yet. Authentication does not establish trust or encryption.
 
 ## Identity and diagnostics
 
-Development keys are stored in /var/lib/astnet/identity.key. Back up the private key securely; never share it or copy it to another node. To display the public Node ID:
+Node keys are stored in /var/lib/astnet/identity.key. Back up the private key securely; never share it or copy it to another node. To display the public Node ID:
 
 ```sh
 sudo astnet identity show

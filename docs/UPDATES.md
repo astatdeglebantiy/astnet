@@ -8,7 +8,7 @@ On Arch Linux (requires the usual sudo access):
 
 ```sh
 sudo pacman -S --needed curl jq
-curl -fLO https://raw.githubusercontent.com/astatdeglebantiy/astnet/main/tools/astnet-update
+curl -fLO https://raw.githubusercontent.com/astatdeglebantiy/astnet/d11d9783e827460d5e3d8f271d5456e532e8b01fc158708dee88d09a3f1233ea/tools/astnet-update
 # Review the script before installing it as root.
 sudo install -m 0755 astnet-update /usr/local/bin/astnet-update
 sudo astnet-update
@@ -17,7 +17,7 @@ astnet --version
 
 ## Development channel
 
-After successful main-branch CI, a rolling prerelease named nightly publishes the three architecture archives, BUILD_SHA (the full SHA-256 Git commit ID), and SHA256SUMS. Its tag is only a release label; BUILD_SHA and the binary's --version identify the actual source commit. The versioned release pipeline remains independent.
+After successful main-branch CI, a rolling prerelease named nightly publishes the three architecture archives, BUILD_SHA (the full SHA-256 Git commit ID), and SHA256SUMS. The updater resolves nightly assets by their GitHub API IDs and checks the release metadata against BUILD_SHA to avoid stale rolling URLs. Its tag is only a release label; BUILD_SHA and the binary's --version identify the actual source commit. The versioned release pipeline remains independent.
 
 ```sh
 sudo astnet-update --dev
