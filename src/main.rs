@@ -80,7 +80,10 @@ fn main() -> ExitCode {
         [Some("identity"), Some(mode @ ("init" | "show"))]
         | [Some("identity"), Some(mode @ ("init" | "show")), Some(_)] => {
             let path = std::path::Path::new(
-                args.get(2).copied().flatten().unwrap_or(identity::SYSTEM_KEY),
+                args.get(2)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(identity::SYSTEM_KEY),
             );
             let result = if *mode == "init" {
                 if args.len() == 2 {
