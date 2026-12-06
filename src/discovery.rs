@@ -279,20 +279,17 @@ impl State {
                 };
                 if envelope.destination != id
                     || envelope.remaining != envelope.limit
-                    || !self.peers.iter().any(|peer| {
-                        peer.id == envelope.source && peer.mac == p.src
-                    })
+                    || !self
+                        .peers
+                        .iter()
+                        .any(|peer| peer.id == envelope.source && peer.mac == p.src)
                     || !cache.admit(&envelope, p.kind, now)
                 {
                     return Ok(());
                 }
                 if p.kind == network::ECHO_REQUEST {
-                    let reply = Envelope::new(
-                        key,
-                        envelope.source,
-                        envelope.nonce,
-                        network::ECHO_REPLY,
-                    );
+                    let reply =
+                        Envelope::new(key, envelope.source, envelope.nonce, network::ECHO_REPLY);
                     link.send(
                         p.src,
                         &packet::encode(p.src, link.mac, network::ECHO_REPLY, &reply.encode()),
