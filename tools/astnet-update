@@ -57,6 +57,8 @@ fi
 
 if [ "$channel" = dev ]; then
     tag=nightly
+    download -H "Cache-Control: no-cache" "https://api.github.com/repos/$repo/releases/tags/nightly?ts=$(date +%s)" -o "$work/nightly.json"
+    expected=$(jq -er '.body | capture("Development build from main: (?<sha>[0-9a-f]{64})").sha' "$work/nightly.json")
 else
     # Numeric releases include experimental prereleases, but not nightly.
     download "https://api.github.com/repos/$repo/releases?per_page=100" -o "$work/releases.json"
@@ -81,18 +83,27 @@ fi
 
 cd "$work"
 url=https://github.com/$repo/releases/download/$tag
-download "$url/SHA256SUMS" -o SHA256SUMS
+fetch_asset() {
+    if [ "$channel" = dev ]; then
+        asset_id=$(jq -er --arg name "$1" '[.assets[] | select(.name == $name and .state == "uploaded") | .id] | if length == 1 then .[0] else error("missing asset") end' "$work/nightly.json")
+        download -H "Accept: application/octet-stream" -H "Cache-Control: no-cache" "https://api.github.com/repos/$repo/releases/assets/$asset_id" -o "$1"
+    else
+        download "$url/$1" -o "$1"
+    fi
+}
+fetch_asset SHA256SUMS
 if [ "$channel" = dev ]; then
-    download "$url/BUILD_SHA" -o BUILD_SHA
+    fetch_asset BUILD_SHA
     awk '$2 == "BUILD_SHA" || $2 == "*BUILD_SHA" { print $1 "  BUILD_SHA"; n++ } END { if (n != 1) exit 1 }' SHA256SUMS > build.sum
     sha256sum --check --strict build.sum
     sha=$(cat BUILD_SHA)
+    [ "$sha" = "$expected" ] || { echo "Nightly metadata mismatch; retry after publication" >&2; exit 1; }
     printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{64}$'
     case "$current" in
         *-dev+"$sha") echo "ASTNet $current is up to date"; exit 0 ;;
     esac
 fi
-download "$url/$asset" -o "$asset"
+fetch_asset "$asset"
 # Verify precisely the selected archive, never arbitrary manifest paths.
 awk -v name="$asset" '$2 == name || $2 == "*" name { print $1 "  " name; n++ } END { if (n != 1) exit 1 }' SHA256SUMS > selected.sum
 sha256sum --check --strict selected.sum
