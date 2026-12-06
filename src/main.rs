@@ -88,9 +88,8 @@ fn main() -> ExitCode {
         }
         [Some("ping"), Some(interface), Some(target)]
         | [Some("ping"), Some(interface), Some(target), Some(_)] => {
-            let result = network::parse_id(target).and_then(|id| {
-                run("ping", interface, args.get(3).copied().flatten(), Some(id))
-            });
+            let result = network::parse_id(target)
+                .and_then(|id| run("ping", interface, args.get(3).copied().flatten(), Some(id)));
             if let Err(e) = result {
                 eprintln!("astnet: {e}");
                 return ExitCode::FAILURE;

@@ -366,7 +366,10 @@ pub fn run(mode: &str, links: &[Link], key: &KeyPair, target: Option<NodeId>) ->
         if let Some(target) = target {
             if let Some(request) = &probe {
                 if request.sent.elapsed() >= TTL {
-                    return Err(io::Error::new(io::ErrorKind::TimedOut, "echo reply timeout"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "echo reply timeout",
+                    ));
                 }
             } else if let Some((index, mac)) = direct_route(&states, target, Instant::now()) {
                 let nonce = identity::random()?;
