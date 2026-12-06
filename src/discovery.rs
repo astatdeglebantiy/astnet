@@ -4,6 +4,7 @@
 use crate::{
     identity,
     link::Link,
+    network::{self, Envelope, ReplayCache},
     packet::{self, BROADCAST, CONFIRM, CONFIRM_LEN, HELLO, HELLO_LEN, REPLY, REPLY_LEN},
 };
 use ed25519_compact::{KeyPair, PublicKey, Signature};
@@ -153,6 +154,7 @@ struct State {
     last_reply: Option<Instant>,
     challenge_until: Instant,
     next_hello: Instant,
+    last_network: Option<Instant>,
 }
 
 impl State {
@@ -167,10 +169,17 @@ impl State {
             last_reply: None,
             challenge_until: now,
             next_hello: now,
+            last_network: None,
         }
     }
 
-    fn step(&mut self, mode: &str, link: &Link, key: &KeyPair) -> io::Result<()> {
+    fn step(
+        &mut self,
+        mode: &str,
+        link: &Link,
+        key: &KeyPair,
+        cache: &mut ReplayCache,
+    ) -> io::Result<()> {
         let interface = &link.name;
         let id = *key.pk;
         let now = Instant::now();
@@ -256,6 +265,40 @@ impl State {
                 observe(&mut self.peers, transcript.responder, p.src, now, interface);
                 self.found.push(transcript.responder);
             }
+            ("run", network::ECHO_REQUEST | network::ECHO_REPLY) if p.dst == link.mac => {
+                if !self.peers.iter().any(|peer| peer.mac == p.src)
+                    || self
+                        .last_network
+                        .is_some_and(|t| now.duration_since(t) < RATE)
+                {
+                    return Ok(());
+                }
+                self.last_network = Some(now);
+                let Some(envelope) = Envelope::decode(p.payload, p.kind) else {
+                    return Ok(());
+                };
+                if envelope.destination != id
+                    || envelope.remaining != envelope.limit
+                    || !self.peers.iter().any(|peer| {
+                        peer.id == envelope.source && peer.mac == p.src
+                    })
+                    || !cache.admit(&envelope, p.kind, now)
+                {
+                    return Ok(());
+                }
+                if p.kind == network::ECHO_REQUEST {
+                    let reply = Envelope::new(
+                        key,
+                        envelope.source,
+                        envelope.nonce,
+                        network::ECHO_REPLY,
+                    );
+                    link.send(
+                        p.src,
+                        &packet::encode(p.src, link.mac, network::ECHO_REPLY, &reply.encode()),
+                    )?;
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -265,12 +308,13 @@ impl State {
 pub fn run(mode: &str, links: &[Link], key: &KeyPair) -> io::Result<()> {
     let mut states: Vec<_> = links.iter().map(|_| State::new()).collect();
     let deadline = Instant::now() + TTL;
+    let mut cache = ReplayCache::new();
     loop {
         if mode == "discover" && Instant::now() >= deadline {
             break;
         }
         for (link, state) in links.iter().zip(&mut states) {
-            state.step(mode, link, key)?;
+            state.step(mode, link, key, &mut cache)?;
         }
     }
     if states.iter().any(|state| !state.found.is_empty()) {

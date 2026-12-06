@@ -5,6 +5,7 @@ mod discovery;
 mod identity;
 #[allow(unsafe_code)]
 mod link;
+mod network;
 mod packet;
 
 use link::Link;

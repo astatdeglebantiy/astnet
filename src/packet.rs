@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+use crate::network;
+
 pub const ETHERTYPE: u16 = 0x88b5;
 pub const BROADCAST: [u8; 6] = [255; 6];
 pub const HELLO: u8 = 1;
@@ -16,6 +18,7 @@ fn payload_len(kind: u8) -> Option<usize> {
         HELLO => Some(HELLO_LEN),
         REPLY => Some(REPLY_LEN),
         CONFIRM => Some(CONFIRM_LEN),
+        network::ECHO_REQUEST | network::ECHO_REPLY => Some(network::LEN),
         _ => None,
     }
 }
