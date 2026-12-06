@@ -61,8 +61,9 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Explicitly enabled single-relay forwarding (physical ping via DIR-300 reported by owner)
 - [x] Bounded on-demand echo discovery (CI passed; automatic single-relay and direct physical ping reported by owner)
 - [x] Validate multi-hop and cyclic topologies (isolated CI passed)
-- [x] Independent temporary link failure handling (implementation; failover CI pending)
-- [ ] Persistent route selection
+- [x] Independent temporary link failure handling (failover and recovery CI passed)
+- [x] Bounded in-memory verified route hints (implementation; CI pending)
+- [ ] Release v0.0.3
 - [x] Validate direct native echo request and reply on hardware
 - [x] Three-node physical routing verified by project owner (DIR-300, automatic next-hop selection)
 - [x] Isolated routing without any IP addresses (CI passed)

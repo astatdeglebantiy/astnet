@@ -388,6 +388,36 @@ fn next_hops(
     candidates
 }
 
+const ROUTE_TTL: Duration = Duration::from_secs(30);
+const MAX_ROUTES: usize = 128;
+
+struct Route {
+    target: NodeId,
+    neighbor: NodeId,
+    index: usize,
+    mac: [u8; 6],
+    expires: Instant,
+}
+
+impl Route {
+    fn valid(&self, states: &[State], now: Instant) -> bool {
+        self.expires > now
+            && states[self.index].peers.iter().any(|peer| {
+                peer.id == self.neighbor
+                    && peer.mac == self.mac
+                    && now.duration_since(peer.seen) < PEER_TTL
+            })
+    }
+}
+
+fn remember_route(routes: &mut Vec<Route>, route: Route) {
+    routes.retain(|old| old.target != route.target);
+    if routes.len() == MAX_ROUTES {
+        routes.remove(0);
+    }
+    routes.push(route);
+}
+
 struct Reverse {
     source: NodeId,
     destination: NodeId,
@@ -395,6 +425,7 @@ struct Reverse {
     index: usize,
     mac: [u8; 6],
     expires: Instant,
+    cached: bool,
 }
 
 fn send_echo(link: &Link, mac: [u8; 6], kind: u8, envelope: &Envelope) -> io::Result<()> {
@@ -423,11 +454,19 @@ pub fn run(
     let mut cache = ReplayCache::new();
     let mut probe: Option<Probe> = None;
     let mut reverse: Vec<Reverse> = Vec::with_capacity(128);
+    let mut routes: Vec<Route> = Vec::with_capacity(MAX_ROUTES);
     loop {
         if mode == "discover" && Instant::now() >= deadline {
             break;
         }
-        reverse.retain(|entry| entry.expires > Instant::now());
+        let now = Instant::now();
+        for entry in &reverse {
+            if entry.cached && entry.expires <= now {
+                routes.retain(|route| route.target != entry.destination);
+            }
+        }
+        reverse.retain(|entry| entry.expires > now);
+        routes.retain(|route| route.valid(&states, now));
         for index in 0..links.len() {
             let link = &links[index];
             if states[index].retry_at.is_some_and(|at| Instant::now() < at) {
@@ -436,6 +475,7 @@ pub fn run(
             if let Err(error) = states[index].step(mode, link, key, &mut cache) {
                 handle_link_error(&mut states[index], link, error)?;
                 reverse.retain(|entry| entry.index != index);
+                routes.retain(|route| route.index != index);
                 continue;
             }
             if states[index].retry_at.take().is_some() {
@@ -467,12 +507,27 @@ pub fn run(
                 if reverse.len() >= 128 {
                     continue;
                 }
-                let hops = next_hops(
-                    &states,
-                    envelope.destination,
-                    Some((index, mac)),
-                    Instant::now(),
-                );
+                let now = Instant::now();
+                let ingress = Some((index, mac));
+                let hint = routes.iter().find(|route| {
+                    route.target == envelope.destination
+                        && route.valid(&states, now)
+                        && Some((route.index, route.mac)) != ingress
+                });
+                let mut cached = false;
+                let hops = if let Some(hint) = hint {
+                    if direct_route(&states, envelope.destination, now).is_none() {
+                        cached = true;
+                        vec![(hint.index, hint.mac)]
+                    } else {
+                        next_hops(&states, envelope.destination, ingress, now)
+                    }
+                } else {
+                    next_hops(&states, envelope.destination, ingress, now)
+                };
+                if cached {
+                    println!("Cached route to {}", identity::hex(&envelope.destination));
+                }
                 if hops.is_empty() {
                     continue;
                 }
@@ -481,6 +536,7 @@ pub fn run(
                     forwarded |= transmit(&mut states[out], &links[out], next, kind, &envelope)?;
                 }
                 if !forwarded {
+                    routes.retain(|route| route.target != envelope.destination);
                     continue;
                 }
                 reverse.push(Reverse {
@@ -490,6 +546,7 @@ pub fn run(
                     index,
                     mac,
                     expires: Instant::now() + TTL,
+                    cached,
                 });
             } else if let Some(entry) = reverse.iter().position(|entry| {
                 entry.source == envelope.destination
@@ -497,6 +554,18 @@ pub fn run(
                     && entry.nonce == envelope.nonce
             }) {
                 let entry = reverse.swap_remove(entry);
+                if let Some(peer) = states[index].peers.iter().find(|peer| peer.mac == mac) {
+                    remember_route(
+                        &mut routes,
+                        Route {
+                            target: envelope.source,
+                            neighbor: peer.id,
+                            index,
+                            mac,
+                            expires: Instant::now() + ROUTE_TTL,
+                        },
+                    );
+                }
                 if (entry.index, entry.mac) != (index, mac)
                     && states[entry.index]
                         .peers

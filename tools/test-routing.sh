@@ -100,6 +100,11 @@ if grep -qF "Authenticated $(cat "$keys/dst.id")" "$keys/chain.log"; then
     exit 1
 fi
 
+# A second probe within the cache TTL must reuse the verified relay path.
+ping_dst | tee "$keys/cached.log"
+grep -F "Reply from $(cat "$keys/dst.id")" "$keys/cached.log"
+grep -F "Cached route to $(cat "$keys/dst.id")" "$keys/r1.log"
+
 # Enable the alternate branch; all three relay links form a cycle.
 start r3 relay c0,c1
 for attempt in {1..25}; do
