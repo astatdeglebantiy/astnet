@@ -247,7 +247,7 @@ impl State {
                 }
                 let confirm = transcript.confirm(key);
                 link.send(p.src, &packet::encode(p.src, link.mac, CONFIRM, &confirm))?;
-                observe(&mut self.peers, transcript.responder, p.src, now);
+                observe(&mut self.peers, transcript.responder, p.src, now, interface);
                 self.found.push(transcript.responder);
             }
             _ => {}
