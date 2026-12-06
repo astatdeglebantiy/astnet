@@ -103,8 +103,7 @@ stage=$(mktemp "$prefix/.astnet.XXXXXXXX")
 install -m 0755 astnet "$stage"
 version=$("$stage" --version)
 if [ "$channel" = dev ]; then
-    printf '%s\n' "$version" | grep -Eq '^astnet [0-9]+\.[0-9]+\.[0-9]+-dev\+'"${sha}"'
-
+    printf '%s\n' "$version" | grep -Eq "^astnet [0-9]+\.[0-9]+\.[0-9]+-dev\+${sha}\$"
 else
     [ "$version" = "astnet ${tag#v}" ]
 fi
