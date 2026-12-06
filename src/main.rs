@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #![deny(unsafe_code)]
 
+mod identity;
 #[allow(unsafe_code)]
 mod link;
 mod packet;
@@ -14,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const HELP: &str = "Usage: astnet <listen|discover> <interface>\n       astnet --version";
+const HELP: &str = "Usage: astnet <listen|discover> <interface>\n       astnet identity <init|show> <key-file>\n       astnet --version";
 
 fn run(mode: &str, interface: &str) -> io::Result<()> {
     let link = Link::open(interface)?;
@@ -74,6 +75,21 @@ fn main() -> ExitCode {
     match args.as_slice() {
         [] | [Some("--help" | "-h")] => println!("{HELP}"),
         [Some("--version" | "-V")] => println!("astnet {}", env!("CARGO_PKG_VERSION")),
+        [Some("identity"), Some(mode @ ("init" | "show")), Some(path)] => {
+            let path = std::path::Path::new(path);
+            let result = if *mode == "init" {
+                identity::init(path)
+            } else {
+                identity::show(path)
+            };
+            match result {
+                Ok(id) => println!("{}", identity::hex(&id)),
+                Err(e) => {
+                    eprintln!("astnet: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
         [Some(mode @ ("listen" | "discover")), Some(interface)] => {
             if let Err(e) = run(mode, interface) {
                 eprintln!("astnet: {e}");

@@ -15,6 +15,18 @@ cargo build --release --locked
 cargo test --locked
 ```
 
+## Node identity (development branch)
+
+The following commands are available in development builds, not in the published 0.0.1 release. Use a private directory on a local Linux filesystem:
+
+```sh
+mkdir -p -m 700 "$HOME/.astnet"
+./target/release/astnet identity init "$HOME/.astnet/identity.key"
+./target/release/astnet identity show "$HOME/.astnet/identity.key"
+```
+
+Both commands print the 32-byte Ed25519 public key in hexadecimal. Initialization never overwrites an existing file. Keep the seed private and back it up securely; do not copy it to another node. The existing listen/discover commands remain unauthenticated until wire version 2 is implemented.
+
 ## First contact
 
 Connect two Linux computers to an isolated, authorized Ethernet LAN (DIR-300 LAN ports, WAN disconnected). Find the interface on each computer with `ip -br link`; ensure it is up.

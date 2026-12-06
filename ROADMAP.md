@@ -41,8 +41,10 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 ## Discovery & Identity (0.0.2)
 
 - [x] Draft identity and authenticated discovery architecture ([AST-0601](docs/standards/AST-0601.md))
-- [ ] Finalize canonical wire format and crypto dependency lock
-- [ ] Implement persistent keys and mutual authenticated discovery
+- [x] Select and pin compact Ed25519 implementation (CI validation pending)
+- [x] Implement persistent key initialization and public ID display (CI validation pending)
+- [ ] Finalize canonical wire format
+- [ ] Implement mutual authenticated discovery
 - [ ] Add bounded peer state and replay tests
 - [ ] Validate CI and hardware
 

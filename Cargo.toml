@@ -8,6 +8,7 @@ description = "Autonomous network infrastructure"
 repository = "https://github.com/astatdeglebantiy/astnet"
 
 [dependencies]
+ed25519-compact = { version = "=2.6.1", default-features = false, features = ["std", "opt_size"] }
 libc = "0.2"
 
 [profile.release]
