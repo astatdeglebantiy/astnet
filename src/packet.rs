@@ -20,12 +20,7 @@ fn payload_len(kind: u8) -> Option<usize> {
     }
 }
 
-pub fn encode<const N: usize>(
-    dst: [u8; 6],
-    src: [u8; 6],
-    kind: u8,
-    payload: &[u8; N],
-) -> Vec<u8> {
+pub fn encode<const N: usize>(dst: [u8; 6], src: [u8; 6], kind: u8, payload: &[u8; N]) -> Vec<u8> {
     assert_eq!(payload_len(kind), Some(N));
     let mut frame = vec![0; HEADER + N];
     frame[..6].copy_from_slice(&dst);

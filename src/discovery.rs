@@ -160,11 +160,7 @@ pub fn run(mode: &str, link: &Link, key: &KeyPair) -> io::Result<()> {
             }
             ("listen", CONFIRM) if p.dst == link.mac => {
                 if let Some(peer) = take_confirm(&mut pending, p.src, p.payload, now) {
-                    println!(
-                        "Authenticated {} via {:02x?}",
-                        identity::hex(&peer),
-                        p.src
-                    );
+                    println!("Authenticated {} via {:02x?}", identity::hex(&peer), p.src);
                 }
             }
             ("discover", REPLY) if p.dst == link.mac => {

@@ -60,7 +60,11 @@ fn main() -> ExitCode {
             }
         }
         [Some(mode @ ("listen" | "discover")), Some(interface)]
-        | [Some(mode @ ("listen" | "discover")), Some(interface), Some(_)] => {
+        | [
+            Some(mode @ ("listen" | "discover")),
+            Some(interface),
+            Some(_),
+        ] => {
             if let Err(e) = run(mode, interface, args.get(2).copied().flatten()) {
                 eprintln!("astnet: {e}");
                 return ExitCode::FAILURE;
