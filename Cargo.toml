@@ -1,0 +1,13 @@
+[package]
+name = "astnet"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MPL-2.0"
+description = "Autonomous network infrastructure"
+repository = "https://github.com/astatdeglebantiy/astnet"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

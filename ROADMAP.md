@@ -1,0 +1,34 @@
+# Development roadmap
+
+Versions are provisional; each milestone requires working code and tests.
+
+| Version | Milestone | Acceptance criterion |
+|---|---|---|
+| 0.0.0 | Foundation | Cargo project, documentation, CI and release pipeline |
+| 0.0.1 | First Contact | Exchange experimental Ethernet frames without IP |
+| 0.0.2 | Discovery & Identity | Discover and authenticate neighbors |
+| 0.0.3 | Network | Forward packets across separate segments with loop prevention |
+| 0.0.4 | Transport | Bounded, reliable and resumable delivery |
+| 0.0.5 | Information | Verified, versioned content objects and local storage |
+| 0.0.6 | Replication | Exchange missing content and serve local copies offline |
+| 0.0.7 | Services | Catalog, direct access policies and a news-service prototype |
+| 0.0.8 | Interconnection | Ethernet, Wi-Fi, optional IP gateway and slow-link simulation |
+| 0.0.9 | Hardening | Fuzzing, resource benchmarks and weak-device validation |
+| 0.1.0 | Genesis | Documented experimental release across autonomous segments |
+
+Security, resource limits and tests begin with the first relevant feature, not at the hardening milestone.
+
+Initial targets: Linux x86_64, i686, aarch64. MIPS and additional architectures are experimental until tested.
+
+Measure binary size, RSS, idle CPU, throughput, latency, overhead, dependencies and unsafe code. Add modules only when needed.
+
+## Foundation checklist
+
+- [x] Repository and MPL-2.0 license
+- [x] Cargo project and documentation
+- [x] CI and tagged release configuration
+- [ ] Verify first successful CI run
+
+## First Contact
+
+Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify the packet format, implement bounded parsing and Linux AF_PACKET access, then validate on physical hardware. Do not reflash the router initially.
