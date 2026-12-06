@@ -15,6 +15,8 @@ use std::{
 const TTL: Duration = Duration::from_secs(3);
 const RATE: Duration = Duration::from_millis(100);
 const MAX_PENDING: usize = 32;
+const MAX_PEERS: usize = 128;
+const PEER_TTL: Duration = Duration::from_secs(20);
 const DOMAIN: &[u8; 8] = b"ASTDISC2";
 
 struct Transcript {
@@ -94,36 +96,74 @@ fn take_confirm(
     Some(entry.transcript.initiator)
 }
 
+struct Peer {
+    id: [u8; 32],
+    mac: [u8; 6],
+    seen: Instant,
+}
+
+fn expire(peers: &mut Vec<Peer>, now: Instant) {
+    peers.retain(|p| {
+        if now.duration_since(p.seen) >= PEER_TTL {
+            println!("Lost {}", identity::hex(&p.id));
+            false
+        } else {
+            true
+        }
+    });
+}
+
+fn observe(peers: &mut Vec<Peer>, id: [u8; 32], mac: [u8; 6], now: Instant) {
+    if let Some(peer) = peers.iter_mut().find(|p| p.id == id) {
+        if peer.mac != mac {
+            println!("Moved {} via {:02x?}", identity::hex(&id), mac);
+        }
+        peer.mac = mac;
+        peer.seen = now;
+    } else if peers.len() < MAX_PEERS {
+        peers.push(Peer { id, mac, seen: now });
+        println!("Authenticated {} via {:02x?}", identity::hex(&id), mac);
+    }
+}
+
+fn hello(link: &Link, id: [u8; 32], challenge: [u8; 16]) -> io::Result<()> {
+    let mut payload = [0; HELLO_LEN];
+    payload[..32].copy_from_slice(&id);
+    payload[32..].copy_from_slice(&challenge);
+    link.send(
+        BROADCAST,
+        &packet::encode(BROADCAST, link.mac, HELLO, &payload),
+    )
+}
+
 pub fn run(mode: &str, link: &Link, key: &KeyPair) -> io::Result<()> {
     let mut buf = [0; 1514];
     let mut challenge = [0; 16];
     let id = *key.pk;
     let mut pending = Vec::with_capacity(MAX_PENDING);
     let mut found = Vec::with_capacity(MAX_PENDING);
-    let mut last_work: Option<Instant> = None;
-    if mode == "discover" {
-        challenge = identity::random()?;
-        let mut hello = [0; HELLO_LEN];
-        hello[..32].copy_from_slice(&id);
-        hello[32..].copy_from_slice(&challenge);
-        link.send(
-            BROADCAST,
-            &packet::encode(BROADCAST, link.mac, HELLO, &hello),
-        )?;
-    }
+    let mut peers = Vec::with_capacity(MAX_PEERS);
+    let mut last_hello: Option<Instant> = None;
+    let mut last_reply: Option<Instant> = None;
+    let mut challenge_until = Instant::now();
+    let mut next_hello = Instant::now();
     let deadline = Instant::now() + TTL;
     loop {
-        let timeout = if mode == "discover" {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                break;
-            }
-            left
-        } else {
-            TTL
-        };
         let now = Instant::now();
+        if mode == "discover" && now >= deadline {
+            break;
+        }
+        if mode != "listen" && now >= next_hello {
+            challenge = identity::random()?;
+            hello(link, id, challenge)?;
+            challenge_until = now + TTL;
+            let jitter = u64::from(identity::random::<1>()?[0]) * 4;
+            next_hello = now + Duration::from_millis(4000 + jitter);
+            found.clear();
+        }
+        expire(&mut peers, now);
         pending.retain(|p: &Pending| p.expires > now);
+        let timeout = Duration::from_millis(200);
         let Some(n) = link.receive(&mut buf, Some(timeout))? else {
             continue;
         };
@@ -135,14 +175,14 @@ pub fn run(mode: &str, link: &Link, key: &KeyPair) -> io::Result<()> {
         }
         let now = Instant::now();
         match (mode, p.kind) {
-            ("listen", HELLO) => {
+            ("listen" | "run", HELLO) if p.dst == BROADCAST => {
                 if p.payload[..32] == id
                     || pending.len() >= MAX_PENDING
-                    || last_work.is_some_and(|t| now.duration_since(t) < RATE)
+                    || last_hello.is_some_and(|t| now.duration_since(t) < RATE)
                 {
                     continue;
                 }
-                last_work = Some(now);
+                last_hello = Some(now);
                 let transcript = Transcript {
                     initiator_mac: p.src,
                     responder_mac: link.mac,
@@ -158,13 +198,14 @@ pub fn run(mode: &str, link: &Link, key: &KeyPair) -> io::Result<()> {
                     expires: now + TTL,
                 });
             }
-            ("listen", CONFIRM) if p.dst == link.mac => {
+            ("listen" | "run", CONFIRM) if p.dst == link.mac => {
                 if let Some(peer) = take_confirm(&mut pending, p.src, p.payload, now) {
-                    println!("Authenticated {} via {:02x?}", identity::hex(&peer), p.src);
+                    observe(&mut peers, peer, p.src, now);
                 }
             }
-            ("discover", REPLY) if p.dst == link.mac => {
-                if p.payload[32..48] != challenge
+            ("discover" | "run", REPLY) if p.dst == link.mac => {
+                if now >= challenge_until
+                    || p.payload[32..48] != challenge
                     || p.payload[..32] == id
                     || found.len() >= MAX_PENDING
                     || last_work.is_some_and(|t| now.duration_since(t) < RATE)
@@ -187,11 +228,7 @@ pub fn run(mode: &str, link: &Link, key: &KeyPair) -> io::Result<()> {
                 }
                 let confirm = transcript.confirm(key);
                 link.send(p.src, &packet::encode(p.src, link.mac, CONFIRM, &confirm))?;
-                println!(
-                    "Authenticated {} via {:02x?}",
-                    identity::hex(&transcript.responder),
-                    p.src
-                );
+                observe(&mut peers, transcript.responder, p.src, now);
                 found.push(transcript.responder);
             }
             _ => {}
@@ -211,6 +248,24 @@ pub fn run(mode: &str, link: &Link, key: &KeyPair) -> io::Result<()> {
 mod tests {
     use super::*;
     use ed25519_compact::Seed;
+
+    #[test]
+    fn peer_lifetime_and_capacity() {
+        let now = Instant::now();
+        let mut peers = Vec::new();
+        observe(&mut peers, [1; 32], [2; 6], now);
+        observe(&mut peers, [1; 32], [4; 6], now + TTL);
+        assert_eq!(peers.len(), 1);
+        assert_eq!(peers[0].mac, [4; 6]);
+        expire(&mut peers, now + PEER_TTL);
+        assert_eq!(peers.len(), 1);
+        expire(&mut peers, now + PEER_TTL + TTL);
+        assert!(peers.is_empty());
+        for i in 0..=MAX_PEERS {
+            observe(&mut peers, [i as u8; 32], [2; 6], now);
+        }
+        assert_eq!(peers.len(), MAX_PEERS);
+    }
 
     #[test]
     fn signatures_and_replay() {

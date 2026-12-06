@@ -46,7 +46,7 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Specify canonical wire format v2
 - [x] Implement initial mutual authenticated discovery (CI validation pending)
 - [x] Add bounded pending handshake state and replay test (CI validation pending)
-- [ ] Add persistent runtime neighbor table and automatic discovery
+- [x] Add bounded in-memory neighbor table and periodic automatic discovery (CI validation pending)
 - [ ] Validate CI and hardware
 
 ## Release tooling

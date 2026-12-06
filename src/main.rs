@@ -10,7 +10,7 @@ mod packet;
 use link::Link;
 use std::{io, path::Path, process::ExitCode};
 
-const HELP: &str = "Usage: astnet <listen|discover> <interface> [key-file]\n       astnet identity <init|show> [key-file]\n       astnet --version";
+const HELP: &str = "Usage: astnet <run|listen|discover> <interface> [key-file]\n       astnet identity <init|show> [key-file]\n       astnet --version";
 
 fn run(mode: &str, interface: &str, key_file: Option<&str>) -> io::Result<()> {
     let link = Link::open(interface)?;
@@ -59,9 +59,9 @@ fn main() -> ExitCode {
                 }
             }
         }
-        [Some(mode @ ("listen" | "discover")), Some(interface)]
+        [Some(mode @ ("listen" | "discover" | "run")), Some(interface)]
         | [
-            Some(mode @ ("listen" | "discover")),
+            Some(mode @ ("listen" | "discover" | "run")),
             Some(interface),
             Some(_),
         ] => {

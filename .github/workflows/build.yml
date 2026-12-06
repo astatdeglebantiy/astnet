@@ -55,6 +55,25 @@ jobs:
           sudo ip netns exec ast-b "$PWD/target/debug/astnet" discover ast-b0 "$keys/b" | tee "$keys/b.log"
           grep -F "Authenticated $(cat "$keys/a.id")" "$keys/b.log"
           grep -F "Authenticated $(cat "$keys/b.id")" "$keys/a.log"
+          sudo ip netns pids ast-a | xargs -r sudo kill
+          sudo ip netns exec ast-a "$PWD/target/debug/astnet" run ast-a0 "$keys/a" > "$keys/a.run" &
+          sudo ip netns exec ast-b "$PWD/target/debug/astnet" run ast-b0 "$keys/b" > "$keys/b.run" &
+          for attempt in {1..15}; do
+            if grep -qF "Authenticated $(cat "$keys/a.id")" "$keys/b.run" && grep -qF "Authenticated $(cat "$keys/b.id")" "$keys/a.run"; then
+              break
+            fi
+            sleep 1
+          done
+          grep -F "Authenticated $(cat "$keys/a.id")" "$keys/b.run"
+          grep -F "Authenticated $(cat "$keys/b.id")" "$keys/a.run"
+          sudo ip netns pids ast-b | xargs -r sudo kill
+          for attempt in {1..25}; do
+            if grep -qF "Lost $(cat "$keys/b.id")" "$keys/a.run"; then
+              break
+            fi
+            sleep 1
+          done
+          grep -F "Lost $(cat "$keys/b.id")" "$keys/a.run"
 
   build:
     needs: check

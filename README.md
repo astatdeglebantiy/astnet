@@ -27,6 +27,10 @@ mkdir -p -m 700 "$HOME/.astnet"
 
 Both commands print the 32-byte Ed25519 public key in hexadecimal. Initialization never overwrites an existing file. Keep the seed private and back it up securely; do not copy it to another node. Development listen/discover now use wire version 2 authenticated discovery. Both nodes must use the development build; release 0.0.1 is incompatible. The optional network key-file argument selects a separate preinitialized identity for testing.
 
+## Automatic discovery (development)
+
+Run `sudo astnet run <interface>` on every node. Each node periodically broadcasts a fresh challenge, authenticates responding neighbors and handles incoming handshakes. The in-memory table holds up to 128 identities; logs report Authenticated, Moved and Lost events. Entries expire after 20 seconds without verified traffic. Ctrl-C stops the process. No network settings are changed.
+
 ## First contact
 
 Connect two Linux computers to an isolated, authorized Ethernet LAN (DIR-300 LAN ports, WAN disconnected). Find the interface on each computer with `ip -br link`; ensure it is up.
