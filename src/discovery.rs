@@ -208,11 +208,11 @@ pub fn run(mode: &str, link: &Link, key: &KeyPair) -> io::Result<()> {
                     || p.payload[32..48] != challenge
                     || p.payload[..32] == id
                     || found.len() >= MAX_PENDING
-                    || last_work.is_some_and(|t| now.duration_since(t) < RATE)
+                    || last_reply.is_some_and(|t| now.duration_since(t) < RATE)
                 {
                     continue;
                 }
-                last_work = Some(now);
+                last_reply = Some(now);
                 let transcript = Transcript {
                     initiator_mac: link.mac,
                     responder_mac: p.src,
