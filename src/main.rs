@@ -22,7 +22,10 @@ fn run(mode: &str, interface: &str) -> io::Result<()> {
     let mut token = [0; 8];
     if mode == "discover" {
         File::open("/dev/urandom")?.read_exact(&mut token)?;
-        link.send(BROADCAST, &packet::encode(BROADCAST, link.mac, HELLO, token))?;
+        link.send(
+            BROADCAST,
+            &packet::encode(BROADCAST, link.mac, HELLO, token),
+        )?;
     }
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut found = false;
