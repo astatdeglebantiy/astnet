@@ -31,10 +31,11 @@ Review the downloaded script before granting root access. Install the updater an
 sh -n astnet-update && sudo install -m 755 astnet-update /usr/local/bin/astnet-update && sudo astnet-update
 ```
 
-To try the newest development build instead:
+To try the newest development build instead, install the current updater (the v0.0.2 updater uses the rate-limited GitHub API for nightly):
 
 ```sh
-sudo astnet-update --dev
+curl -fL "https://raw.githubusercontent.com/astatdeglebantiy/astnet/main/tools/astnet-update?ts=$(date +%s)" -o astnet-update
+sh -n astnet-update && sudo install -m 755 astnet-update /usr/local/bin/astnet-update && sudo astnet-update --dev
 ```
 
 ```sh
@@ -90,7 +91,7 @@ Stop running nodes before switching versions. The updater does not restart proce
 
 - **0.0.1 — First Contact:** Ethernet discovery, physically tested over DIR-300 B5 (Ethernet ↔ Wi-Fi).
 - **0.0.2 — Discovery & Identity:** persistent Ed25519 identities, authenticated discovery, automatic neighbor tracking; CI and physical discovery/loss tests passed.
-- **0.0.3 — Network (development):** multi-interface discovery and a planned native routing layer.
+- **0.0.3 — Network (development):** multi-interface discovery, signed echo, and bounded on-demand relay routing; physical direct and single-relay automatic ping verified.
 - Reliable transport, replicated information and services are future milestones.
 
 The neighbor table is limited to 128 entries; peers expire after 20 seconds without a verified handshake. This is experimental software, not a production network or a replacement for the Internet yet. Authentication does not establish trust or encryption.

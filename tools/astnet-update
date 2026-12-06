@@ -23,9 +23,13 @@ if [ "$(id -u)" -ne 0 ]; then
     echo "Run as root to update $prefix/astnet" >&2
     exit 1
 fi
-for cmd in curl jq sha256sum tar sort mktemp install flock; do
+for cmd in curl sha256sum tar sort mktemp install flock; do
     command -v "$cmd" >/dev/null || { echo "Missing command: $cmd" >&2; exit 1; }
 done
+
+if [ "$channel" != dev ]; then
+    command -v jq >/dev/null || { echo "Missing command: jq" >&2; exit 1; }
+fi
 
 # Serialize manual and timer-triggered updates.
 exec 9>/run/astnet-update.lock
@@ -57,8 +61,7 @@ fi
 
 if [ "$channel" = dev ]; then
     tag=nightly
-    download -H "Cache-Control: no-cache" "https://api.github.com/repos/$repo/releases/tags/nightly?ts=$(date +%s)" -o "$work/nightly.json"
-    expected=$(jq -er '.body | capture("Development build from main: (?<sha>[0-9a-f]{64})").sha' "$work/nightly.json")
+    stamp=$(date +%s)
 else
     # Numeric releases include experimental prereleases, but not nightly.
     download "https://api.github.com/repos/$repo/releases?per_page=100" -o "$work/releases.json"
@@ -85,8 +88,7 @@ cd "$work"
 url=https://github.com/$repo/releases/download/$tag
 fetch_asset() {
     if [ "$channel" = dev ]; then
-        asset_id=$(jq -er --arg name "$1" '[.assets[] | select(.name == $name and .state == "uploaded") | .id] | if length == 1 then .[0] else error("missing asset") end' "$work/nightly.json")
-        download -H "Accept: application/octet-stream" -H "Cache-Control: no-cache" "https://api.github.com/repos/$repo/releases/assets/$asset_id" -o "$1"
+        download -H "Cache-Control: no-cache" "$url/$1?ts=$stamp" -o "$1"
     else
         download "$url/$1" -o "$1"
     fi
@@ -97,8 +99,33 @@ if [ "$channel" = dev ]; then
     awk '$2 == "BUILD_SHA" || $2 == "*BUILD_SHA" { print $1 "  BUILD_SHA"; n++ } END { if (n != 1) exit 1 }' SHA256SUMS > build.sum
     sha256sum --check --strict build.sum
     sha=$(cat BUILD_SHA)
-    [ "$sha" = "$expected" ] || { echo "Nightly metadata mismatch; retry after publication" >&2; exit 1; }
-    printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{64}$'
+    if ! printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{64}
+    case "$current" in
+        *-dev+"$sha") echo "ASTNet $current is up to date"; exit 0 ;;
+    esac
+fi
+fetch_asset "$asset"
+# Verify precisely the selected archive, never arbitrary manifest paths.
+awk -v name="$asset" '$2 == name || $2 == "*" name { print $1 "  " name; n++ } END { if (n != 1) exit 1 }' SHA256SUMS > selected.sum
+sha256sum --check --strict selected.sum
+# Extract only the expected member; do not unpack arbitrary paths.
+tar -xOf "$asset" astnet > astnet
+test -s astnet
+stage=$(mktemp "$prefix/.astnet.XXXXXXXX")
+install -m 0755 astnet "$stage"
+version=$("$stage" --version)
+if [ "$channel" = dev ]; then
+    printf '%s\n' "$version" | grep -Eq "^astnet [0-9]+\.[0-9]+\.[0-9]+-dev\+${sha}\$"
+else
+    [ "$version" = "astnet ${tag#v}" ]
+fi
+mv -fT "$stage" "$prefix/astnet"
+stage=
+echo "Installed $version"
+; then
+        echo "Invalid nightly build identifier" >&2
+        exit 1
+    fi
     case "$current" in
         *-dev+"$sha") echo "ASTNet $current is up to date"; exit 0 ;;
     esac
