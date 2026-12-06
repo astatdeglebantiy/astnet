@@ -17,7 +17,7 @@ cargo test --locked
 
 ## Node identity (development branch)
 
-The following commands are available in development builds, not in the published 0.0.1 release. Use a private directory on a local Linux filesystem:
+Development builds automatically create a system identity on the first network start, in `/var/lib/astnet/identity.key` (directory 0700, file 0600). Subsequent starts load it. If the directory exists but the key is missing or corrupt, startup fails rather than silently changing the node ID. Back up the key securely. To display the system ID, run `sudo astnet identity show`. Optional explicit initialization of a separate key for administration or testing uses a private directory:
 
 ```sh
 mkdir -p -m 700 "$HOME/.astnet"

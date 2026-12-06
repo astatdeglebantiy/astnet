@@ -6,7 +6,7 @@ use std::{
     fmt::Write as _,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::Path,
 };
 
@@ -85,6 +85,34 @@ pub fn init(path: &Path) -> io::Result<[u8; 32]> {
     Ok(id)
 }
 
+pub const SYSTEM_KEY: &str = "/var/lib/astnet/identity.key";
+
+fn load_or_init(dir: &Path) -> io::Result<[u8; 32]> {
+    let created = match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => true,
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => false,
+        Err(e) => return Err(e),
+    };
+    let meta = fs::symlink_metadata(dir)?;
+    if !meta.is_dir() || meta.mode() & 0o077 != 0 || meta.uid() != fs::metadata("/proc/self")?.uid()
+    {
+        return Err(invalid(
+            "identity directory must be private and owned by the process user",
+        ));
+    }
+    let path = dir.join("identity.key");
+    if created {
+        init(&path)
+    } else {
+        // A missing key in an existing directory may indicate identity loss.
+        show(&path)
+    }
+}
+
+pub fn system_identity() -> io::Result<[u8; 32]> {
+    load_or_init(Path::new("/var/lib/astnet"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,9 +121,9 @@ mod tests {
     #[test]
     fn rfc8032_public_key() {
         let seed = [
-            0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92,
-            0xec, 0x2c, 0xc4, 0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b,
-            0xac, 0x03, 0x1c, 0xae, 0x7f, 0x60,
+            0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec,
+            0x2c, 0xc4, 0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03,
+            0x1c, 0xae, 0x7f, 0x60,
         ];
         assert_eq!(
             hex(&derive(seed).unwrap()),
@@ -105,13 +133,31 @@ mod tests {
     }
 
     #[test]
+    fn automatic_identity() {
+        let dir =
+            std::env::temp_dir().join(format!("astnet-auto-{}", hex(&random::<16>().unwrap())));
+        let id = load_or_init(&dir).unwrap();
+        assert_eq!(load_or_init(&dir).unwrap(), id);
+        let path = dir.join("identity.key");
+        fs::write(&path, b"corrupt").unwrap();
+        assert!(load_or_init(&dir).is_err());
+        fs::remove_file(&path).unwrap();
+        assert!(load_or_init(&dir).is_err());
+        fs::remove_dir(&dir).unwrap();
+    }
+
+    #[test]
     fn persistent_and_non_overwriting() {
-        let dir = std::env::temp_dir().join(format!("astnet-test-{}", hex(&random::<16>().unwrap())));
+        let dir =
+            std::env::temp_dir().join(format!("astnet-test-{}", hex(&random::<16>().unwrap())));
         fs::create_dir(&dir).unwrap();
         let path = dir.join("identity");
         let id = init(&path).unwrap();
         assert_eq!(show(&path).unwrap(), id);
-        assert_eq!(init(&path).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            init(&path).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
         assert_eq!(show(&path).unwrap(), id);
         let alias = dir.join("alias");
         symlink(&path, &alias).unwrap();

@@ -15,10 +15,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-const HELP: &str = "Usage: astnet <listen|discover> <interface>\n       astnet identity <init|show> <key-file>\n       astnet --version";
+const HELP: &str = "Usage: astnet <listen|discover> <interface>\n       astnet identity <init|show> [key-file]\n       astnet --version";
 
 fn run(mode: &str, interface: &str) -> io::Result<()> {
     let link = Link::open(interface)?;
+    let id = identity::system_identity()?;
+    eprintln!("Node ID: {}", identity::hex(&id));
     let mut buf = [0; 1514];
     let mut token = [0; 8];
     if mode == "discover" {
@@ -75,10 +77,17 @@ fn main() -> ExitCode {
     match args.as_slice() {
         [] | [Some("--help" | "-h")] => println!("{HELP}"),
         [Some("--version" | "-V")] => println!("astnet {}", env!("CARGO_PKG_VERSION")),
-        [Some("identity"), Some(mode @ ("init" | "show")), Some(path)] => {
-            let path = std::path::Path::new(path);
+        [Some("identity"), Some(mode @ ("init" | "show"))]
+        | [Some("identity"), Some(mode @ ("init" | "show")), Some(_)] => {
+            let path = std::path::Path::new(
+                args.get(2).copied().flatten().unwrap_or(identity::SYSTEM_KEY),
+            );
             let result = if *mode == "init" {
-                identity::init(path)
+                if args.len() == 2 {
+                    identity::system_identity()
+                } else {
+                    identity::init(path)
+                }
             } else {
                 identity::show(path)
             };
