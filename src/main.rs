@@ -87,7 +87,13 @@ fn main() -> ExitCode {
                 }
             }
         }
-        [Some("ping"), Some(interface), Some(target), Some("--via"), Some(via)] => {
+        [
+            Some("ping"),
+            Some(interface),
+            Some(target),
+            Some("--via"),
+            Some(via),
+        ] => {
             let result = network::parse_id(target).and_then(|id| {
                 let relay = network::parse_id(via)?;
                 run("ping", interface, None, Some(id), Some(relay))
@@ -100,7 +106,13 @@ fn main() -> ExitCode {
         [Some("ping"), Some(interface), Some(target)]
         | [Some("ping"), Some(interface), Some(target), Some(_)] => {
             let result = network::parse_id(target).and_then(|id| {
-                run("ping", interface, args.get(3).copied().flatten(), Some(id), None)
+                run(
+                    "ping",
+                    interface,
+                    args.get(3).copied().flatten(),
+                    Some(id),
+                    None,
+                )
             });
             if let Err(e) = result {
                 eprintln!("astnet: {e}");

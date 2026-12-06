@@ -153,9 +153,7 @@ struct Probe {
 
 impl Probe {
     fn matches(&self, envelope: &Envelope) -> bool {
-        envelope.source == self.target
-            && envelope.nonce == self.nonce
-            && self.sent.elapsed() < TTL
+        envelope.source == self.target && envelope.nonce == self.nonce && self.sent.elapsed() < TTL
     }
 }
 
@@ -281,7 +279,9 @@ impl State {
                 observe(&mut self.peers, transcript.responder, p.src, now, interface);
                 self.found.push(transcript.responder);
             }
-            ("run" | "relay" | "ping", network::ECHO_REQUEST | network::ECHO_REPLY) if p.dst == link.mac => {
+            ("run" | "relay" | "ping", network::ECHO_REQUEST | network::ECHO_REPLY)
+                if p.dst == link.mac =>
+            {
                 if !self.peers.iter().any(|peer| peer.mac == p.src)
                     || self
                         .last_network
@@ -324,7 +324,10 @@ struct Reverse {
 }
 
 fn send_echo(link: &Link, mac: [u8; 6], kind: u8, envelope: &Envelope) -> io::Result<()> {
-    link.send(mac, &packet::encode(mac, link.mac, kind, &envelope.encode()))
+    link.send(
+        mac,
+        &packet::encode(mac, link.mac, kind, &envelope.encode()),
+    )
 }
 
 pub fn run(
