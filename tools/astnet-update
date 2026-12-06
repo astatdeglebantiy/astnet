@@ -99,7 +99,10 @@ if [ "$channel" = dev ]; then
     awk '$2 == "BUILD_SHA" || $2 == "*BUILD_SHA" { print $1 "  BUILD_SHA"; n++ } END { if (n != 1) exit 1 }' SHA256SUMS > build.sum
     sha256sum --check --strict build.sum
     sha=$(cat BUILD_SHA)
-    if ! printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{64}
+    if ! printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{64}$'; then
+        echo "Invalid nightly build identifier" >&2
+        exit 1
+    fi
     case "$current" in
         *-dev+"$sha") echo "ASTNet $current is up to date"; exit 0 ;;
     esac
