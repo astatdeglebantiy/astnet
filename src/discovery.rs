@@ -166,7 +166,7 @@ struct State {
     last_reply: Option<Instant>,
     challenge_until: Instant,
     next_hello: Instant,
-    last_network: Option<Instant>,
+    last_network: [Option<Instant>; 2],
     echo: Option<(Envelope, u8, [u8; 6])>,
 }
 
@@ -182,7 +182,7 @@ impl State {
             last_reply: None,
             challenge_until: now,
             next_hello: now,
-            last_network: None,
+            last_network: [None; 2],
             echo: None,
         }
     }
@@ -282,14 +282,13 @@ impl State {
             ("run" | "relay" | "ping", network::ECHO_REQUEST | network::ECHO_REPLY)
                 if p.dst == link.mac =>
             {
+                let bucket = usize::from(p.kind == network::ECHO_REPLY);
                 if !self.peers.iter().any(|peer| peer.mac == p.src)
-                    || self
-                        .last_network
-                        .is_some_and(|t| now.duration_since(t) < RATE)
+                    || self.last_network[bucket].is_some_and(|t| now.duration_since(t) < RATE)
                 {
                     return Ok(());
                 }
-                self.last_network = Some(now);
+                self.last_network[bucket] = Some(now);
                 let Some(envelope) = Envelope::decode(p.payload, p.kind) else {
                     return Ok(());
                 };
@@ -312,6 +311,41 @@ fn direct_route(states: &[State], target: NodeId, now: Instant) -> Option<(usize
             .find(|peer| peer.id == target && now.duration_since(peer.seen) < PEER_TTL)
             .map(|peer| (index, peer.mac))
     })
+}
+
+fn next_hops(
+    states: &[State],
+    target: NodeId,
+    ingress: Option<(usize, [u8; 6])>,
+    now: Instant,
+) -> Vec<(usize, [u8; 6])> {
+    let mut candidates = Vec::new();
+    let mut identities = Vec::new();
+    if let Some((index, mac)) = ingress {
+        identities.extend(
+            states[index]
+                .peers
+                .iter()
+                .filter(|p| p.mac == mac)
+                .map(|p| p.id),
+        );
+    }
+    for (index, state) in states.iter().enumerate() {
+        for peer in &state.peers {
+            let locator = (index, peer.mac);
+            if Some(locator) == ingress || now.duration_since(peer.seen) >= PEER_TTL {
+                continue;
+            }
+            if peer.id == target {
+                return vec![locator];
+            }
+            if candidates.len() < 8 && !identities.contains(&peer.id) {
+                candidates.push(locator);
+                identities.push(peer.id);
+            }
+        }
+    }
+    candidates
 }
 
 struct Reverse {
@@ -383,14 +417,18 @@ pub fn run(
                 if reverse.len() >= 128 {
                     continue;
                 }
-                let Some((out, next)) = direct_route(&states, envelope.destination, Instant::now())
-                else {
-                    continue;
-                };
-                if out == index {
+                let hops = next_hops(
+                    &states,
+                    envelope.destination,
+                    Some((index, mac)),
+                    Instant::now(),
+                );
+                if hops.is_empty() {
                     continue;
                 }
-                send_echo(&links[out], next, kind, &envelope)?;
+                for (out, next) in hops {
+                    send_echo(&links[out], next, kind, &envelope)?;
+                }
                 reverse.push(Reverse {
                     source: envelope.source,
                     destination: envelope.destination,
@@ -405,7 +443,7 @@ pub fn run(
                     && entry.nonce == envelope.nonce
             }) {
                 let entry = reverse.swap_remove(entry);
-                if entry.index != index
+                if (entry.index, entry.mac) != (index, mac)
                     && states[entry.index]
                         .peers
                         .iter()
@@ -423,27 +461,34 @@ pub fn run(
                         "echo reply timeout",
                     ));
                 }
-            } else if let Some((index, mac)) =
-                direct_route(&states, via.unwrap_or(target), Instant::now())
-            {
+            } else {
+                let now = Instant::now();
+                let mut hops = Vec::new();
+                if let Some(route) = direct_route(&states, via.unwrap_or(target), now) {
+                    hops.push(route);
+                } else if via.is_none() && now >= discovery_deadline {
+                    hops = next_hops(&states, target, None, now);
+                }
+                if hops.is_empty() {
+                    if now >= discovery_deadline {
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "no authenticated next hop",
+                        ));
+                    }
+                    continue;
+                }
                 let nonce = identity::random()?;
                 let envelope = Envelope::new(key, target, nonce, network::ECHO_REQUEST);
-                let link = &links[index];
                 let sent = Instant::now();
-                link.send(
-                    mac,
-                    &packet::encode(mac, link.mac, network::ECHO_REQUEST, &envelope.encode()),
-                )?;
+                for (index, mac) in hops {
+                    send_echo(&links[index], mac, network::ECHO_REQUEST, &envelope)?;
+                }
                 probe = Some(Probe {
                     target,
                     nonce,
                     sent,
                 });
-            } else if Instant::now() >= discovery_deadline {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "no authenticated direct route",
-                ));
             }
         }
     }
@@ -461,6 +506,23 @@ pub fn run(
 mod tests {
     use super::*;
     use ed25519_compact::Seed;
+
+    #[test]
+    fn bounded_next_hops() {
+        let now = Instant::now();
+        let mut states = [State::new(), State::new()];
+        observe(&mut states[0].peers, [1; 32], [2; 6], now, "test");
+        observe(&mut states[1].peers, [2; 32], [4; 6], now, "test");
+        assert_eq!(
+            next_hops(&states, [3; 32], Some((0, [2; 6])), now),
+            vec![(1, [4; 6])]
+        );
+        assert_eq!(
+            next_hops(&states, [2; 32], None, now),
+            vec![(1, [4; 6])]
+        );
+        assert!(next_hops(&states, [3; 32], None, now + PEER_TTL).is_empty());
+    }
 
     #[test]
     fn direct_route_selection() {

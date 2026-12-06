@@ -113,7 +113,7 @@ With the target running ASTNet, stop the local run process and use:
 sudo astnet ping eth0 <node-id>
 ```
 
-Replace the interface and Node ID with actual values. Ping discovers a direct authenticated neighbor, sends one signed echo and reports round-trip time. It accepts a comma-separated interface list. No IP is required. Experimental single-relay routing is available with an explicit next hop.
+Replace the interface and Node ID with actual values. Ping discovers a direct authenticated neighbor, sends one signed echo and reports round-trip time. It accepts a comma-separated interface list. No IP is required. Experimental on-demand relay routing is available.
 
 ### Explicit relay (nightly)
 
@@ -129,7 +129,7 @@ On the destination use ordinary run. On the source use:
 sudo astnet ping wlan0 <destination-id> --via <relay-id>
 ```
 
-The relay must already have authenticated the destination on its other interface. This first routing increment supports one explicitly selected relay; automatic route discovery is not yet implemented.
+The relay must already have authenticated the destination on its other interface. The optional --via selects the first hop. Without it, ping prefers a direct neighbor, then tries up to eight authenticated next hops after a ten-second discovery window. Relay nodes can forward requests through further relays; signed replies follow temporary reverse paths. This is bounded best-effort discovery, not a persistent routing table.
 
 ## Identity and diagnostics
 

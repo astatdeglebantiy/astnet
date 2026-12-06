@@ -58,8 +58,9 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Unified direct next-hop selection (physical ping verified)
 - [x] Signed echo envelope and bounded duplicate suppression; direct echo responder (CI passed)
 - [x] Echo originator and CLI (physical ping verified, including DIR-300)
-- [x] Explicitly enabled single-relay forwarding (CI pending)
-- [ ] Automatic multi-hop route discovery
+- [x] Explicitly enabled single-relay forwarding (physical ping via DIR-300 reported by owner)
+- [x] Bounded on-demand multi-hop echo discovery (CI pending)
+- [ ] Validate multi-hop and cyclic topologies; persistent route selection remains future work
 - [x] Validate direct native echo request and reply on hardware
 - [ ] Three-node isolated and physical routing tests
 
