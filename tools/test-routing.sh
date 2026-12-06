@@ -115,4 +115,19 @@ seen r3 r2
 ping_dst | tee "$keys/cycle.log"
 grep -F "Reply from $(cat "$keys/dst.id")" "$keys/cycle.log"
 test "$(grep -cF "Reply from " "$keys/cycle.log")" -eq 1
+# Disable the direct relay-to-relay link; the alternate path must survive.
+sudo ip -n ast-route-r1 link set a1 down
+sudo ip -n ast-route-r2 link set b0 down
+sleep 2
+ping_dst | tee "$keys/failover.log"
+grep -F "Reply from $(cat "$keys/dst.id")" "$keys/failover.log"
+# Restore the link and remove the alternate path; both original processes must recover.
+sudo ip -n ast-route-r1 link set a1 up
+sudo ip -n ast-route-r2 link set b0 up
+sleep 8
+sudo ip -n ast-route-r1 link set a2 down
+sudo ip -n ast-route-r2 link set b2 down
+sleep 2
+ping_dst | tee "$keys/recovered.log"
+grep -F "Reply from $(cat "$keys/dst.id")" "$keys/recovered.log"
 echo "Isolated routing checks passed"

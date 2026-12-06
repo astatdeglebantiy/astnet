@@ -168,6 +168,7 @@ struct State {
     next_hello: Instant,
     last_network: [Option<Instant>; 2],
     echo: Option<(Envelope, u8, [u8; 6])>,
+    retry_at: Option<Instant>,
 }
 
 impl State {
@@ -184,6 +185,7 @@ impl State {
             next_hello: now,
             last_network: [None; 2],
             echo: None,
+            retry_at: None,
         }
     }
 
@@ -303,6 +305,44 @@ impl State {
     }
 }
 
+fn link_failure(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(libc::ENETDOWN | libc::ENODEV | libc::ENXIO | libc::ENETUNREACH | libc::ENOLINK)
+    )
+}
+
+fn handle_link_error(state: &mut State, link: &Link, error: io::Error) -> io::Result<()> {
+    if !link_failure(&error) {
+        return Err(error);
+    }
+    if state.retry_at.is_none() {
+        eprintln!("Link unavailable on {}: {error}", link.name);
+        for peer in &state.peers {
+            println!("Lost {} on {}", identity::hex(&peer.id), link.name);
+        }
+    }
+    *state = State::new();
+    state.retry_at = Some(Instant::now() + Duration::from_secs(1));
+    Ok(())
+}
+
+fn transmit(
+    state: &mut State,
+    link: &Link,
+    mac: [u8; 6],
+    kind: u8,
+    envelope: &Envelope,
+) -> io::Result<bool> {
+    match send_echo(link, mac, kind, envelope) {
+        Ok(()) => Ok(true),
+        Err(error) => {
+            handle_link_error(state, link, error)?;
+            Ok(false)
+        }
+    }
+}
+
 fn direct_route(states: &[State], target: NodeId, now: Instant) -> Option<(usize, [u8; 6])> {
     states.iter().enumerate().find_map(|(index, state)| {
         state
@@ -390,7 +430,17 @@ pub fn run(
         reverse.retain(|entry| entry.expires > Instant::now());
         for index in 0..links.len() {
             let link = &links[index];
-            states[index].step(mode, link, key, &mut cache)?;
+            if states[index].retry_at.is_some_and(|at| Instant::now() < at) {
+                continue;
+            }
+            if let Err(error) = states[index].step(mode, link, key, &mut cache) {
+                handle_link_error(&mut states[index], link, error)?;
+                reverse.retain(|entry| entry.index != index);
+                continue;
+            }
+            if states[index].retry_at.take().is_some() {
+                eprintln!("Link available on {}", link.name);
+            }
             let Some((mut envelope, kind, mac)) = states[index].echo.take() else {
                 continue;
             };
@@ -398,7 +448,7 @@ pub fn run(
                 if kind == network::ECHO_REQUEST {
                     let reply =
                         Envelope::new(key, envelope.source, envelope.nonce, network::ECHO_REPLY);
-                    send_echo(link, mac, network::ECHO_REPLY, &reply)?;
+                    transmit(&mut states[index], link, mac, network::ECHO_REPLY, &reply)?;
                 } else if probe.as_ref().is_some_and(|p| p.matches(&envelope)) {
                     println!(
                         "Reply from {} on {}: {:.3} ms (authenticated)",
@@ -426,8 +476,12 @@ pub fn run(
                 if hops.is_empty() {
                     continue;
                 }
+                let mut forwarded = false;
                 for (out, next) in hops {
-                    send_echo(&links[out], next, kind, &envelope)?;
+                    forwarded |= transmit(&mut states[out], &links[out], next, kind, &envelope)?;
+                }
+                if !forwarded {
+                    continue;
                 }
                 reverse.push(Reverse {
                     source: envelope.source,
@@ -449,9 +503,18 @@ pub fn run(
                         .iter()
                         .any(|peer| peer.mac == entry.mac)
                 {
-                    send_echo(&links[entry.index], entry.mac, kind, &envelope)?;
+                    transmit(
+                        &mut states[entry.index],
+                        &links[entry.index],
+                        entry.mac,
+                        kind,
+                        &envelope,
+                    )?;
                 }
             }
+        }
+        if states.iter().all(|state| state.retry_at.is_some()) {
+            std::thread::sleep(Duration::from_millis(20));
         }
         if let Some(target) = target {
             if let Some(request) = &probe {
@@ -481,8 +544,18 @@ pub fn run(
                 let nonce = identity::random()?;
                 let envelope = Envelope::new(key, target, nonce, network::ECHO_REQUEST);
                 let sent = Instant::now();
+                let mut sent_any = false;
                 for (index, mac) in hops {
-                    send_echo(&links[index], mac, network::ECHO_REQUEST, &envelope)?;
+                    sent_any |= transmit(
+                        &mut states[index],
+                        &links[index],
+                        mac,
+                        network::ECHO_REQUEST,
+                        &envelope,
+                    )?;
+                }
+                if !sent_any {
+                    continue;
                 }
                 probe = Some(Probe {
                     target,

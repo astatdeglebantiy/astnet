@@ -133,6 +133,12 @@ impl Link {
         if ready == 0 {
             return Ok(None);
         }
+        if poll.revents & libc::POLLNVAL != 0 {
+            return Err(io::Error::from_raw_os_error(libc::ENODEV));
+        }
+        if poll.revents & (libc::POLLERR | libc::POLLHUP) != 0 {
+            return Err(io::Error::from_raw_os_error(libc::ENETDOWN));
+        }
         // SAFETY: buf is writable for its length; recv cannot write beyond it.
         let n = unsafe {
             libc::recv(
