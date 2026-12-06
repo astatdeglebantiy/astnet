@@ -13,7 +13,7 @@ use std::{
 const MAGIC: &[u8; 8] = b"ASTKEY01";
 const KEY_SIZE: usize = 40;
 
-fn random<const N: usize>() -> io::Result<[u8; N]> {
+pub fn random<const N: usize>() -> io::Result<[u8; N]> {
     let mut bytes = [0; N];
     File::open("/dev/urandom")?.read_exact(&mut bytes)?;
     Ok(bytes)
@@ -38,7 +38,7 @@ fn derive(seed: [u8; 32]) -> io::Result<[u8; 32]> {
     Ok(*KeyPair::from_seed(Seed::new(seed)).pk)
 }
 
-pub fn show(path: &Path) -> io::Result<[u8; 32]> {
+pub fn load(path: &Path) -> io::Result<KeyPair> {
     let mut file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -53,7 +53,15 @@ pub fn show(path: &Path) -> io::Result<[u8; 32]> {
     if file.read(&mut extra)? != 0 || &bytes[..8] != MAGIC {
         return Err(invalid("invalid key file format"));
     }
-    derive(bytes[8..].try_into().expect("fixed-size seed"))
+    let seed: [u8; 32] = bytes[8..].try_into().expect("fixed-size seed");
+    if seed == [0; 32] {
+        return Err(invalid("invalid zero identity seed"));
+    }
+    Ok(KeyPair::from_seed(Seed::new(seed)))
+}
+
+pub fn show(path: &Path) -> io::Result<[u8; 32]> {
+    Ok(*load(path)?.pk)
 }
 
 pub fn init(path: &Path) -> io::Result<[u8; 32]> {

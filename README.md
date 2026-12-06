@@ -25,7 +25,7 @@ mkdir -p -m 700 "$HOME/.astnet"
 ./target/release/astnet identity show "$HOME/.astnet/identity.key"
 ```
 
-Both commands print the 32-byte Ed25519 public key in hexadecimal. Initialization never overwrites an existing file. Keep the seed private and back it up securely; do not copy it to another node. The existing listen/discover commands remain unauthenticated until wire version 2 is implemented.
+Both commands print the 32-byte Ed25519 public key in hexadecimal. Initialization never overwrites an existing file. Keep the seed private and back it up securely; do not copy it to another node. Development listen/discover now use wire version 2 authenticated discovery. Both nodes must use the development build; release 0.0.1 is incompatible. The optional network key-file argument selects a separate preinitialized identity for testing.
 
 ## First contact
 
@@ -43,7 +43,7 @@ On the second computer (substitute its interface name):
 sudo ./target/release/astnet discover enp3s0
 ```
 
-The discover command prints responding MAC addresses for three seconds. Stop the listener with Ctrl-C. Raw sockets require CAP_NET_RAW. Do not use a production or third-party LAN for this experimental protocol.
+In release 0.0.1 discover prints responding MAC addresses; in development it prints verified peer public keys and MAC locators for three seconds. Stop the listener with Ctrl-C. Raw sockets require CAP_NET_RAW. Do not use a production or third-party LAN for this experimental protocol.
 
 Inspect frames with `sudo tcpdump -eni enp3s0 ether proto 0x88b5`. No IP address is required; existing IP traffic may coexist. For a strict no-IP test use dedicated isolated interfaces with IP configuration disabled, or the namespace test in CI.
 

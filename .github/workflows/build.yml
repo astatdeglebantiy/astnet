@@ -34,9 +34,13 @@ jobs:
       - name: Test isolated Ethernet exchange
         run: |
           cargo build --locked
+          keys=$(mktemp -d)
+          "$PWD/target/debug/astnet" identity init "$keys/a" > "$keys/a.id"
+          "$PWD/target/debug/astnet" identity init "$keys/b" > "$keys/b.id"
+          test "$(cat "$keys/a.id")" != "$(cat "$keys/b.id")"
           sudo ip netns add ast-a
           sudo ip netns add ast-b
-          trap 'sudo ip netns pids ast-a | xargs -r sudo kill; sudo ip netns del ast-a; sudo ip netns del ast-b' EXIT
+          trap 'sudo ip netns pids ast-a | xargs -r sudo kill; sudo ip netns del ast-a; sudo ip netns del ast-b; rm -rf "$keys"' EXIT
           sudo ip link add ast-a0 type veth peer name ast-b0
           sudo ip link set ast-a0 netns ast-a
           sudo ip link set ast-b0 netns ast-b
@@ -46,9 +50,11 @@ jobs:
             sudo ip -n "$ns" link set "$dev" up
             sudo ip -n "$ns" addr show dev "$dev"
           done
-          sudo ip netns exec ast-a "$PWD/target/debug/astnet" listen ast-a0 &
+          sudo ip netns exec ast-a "$PWD/target/debug/astnet" listen ast-a0 "$keys/a" > "$keys/a.log" &
           sleep 1
-          sudo ip netns exec ast-b "$PWD/target/debug/astnet" discover ast-b0
+          sudo ip netns exec ast-b "$PWD/target/debug/astnet" discover ast-b0 "$keys/b" | tee "$keys/b.log"
+          grep -F "Authenticated $(cat "$keys/a.id")" "$keys/b.log"
+          grep -F "Authenticated $(cat "$keys/b.id")" "$keys/a.log"
 
   build:
     needs: check
