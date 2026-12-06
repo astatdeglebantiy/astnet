@@ -59,7 +59,10 @@ fn main() -> ExitCode {
                 }
             }
         }
-        [Some(mode @ ("listen" | "discover" | "run")), Some(interface)]
+        [
+            Some(mode @ ("listen" | "discover" | "run")),
+            Some(interface),
+        ]
         | [
             Some(mode @ ("listen" | "discover" | "run")),
             Some(interface),
