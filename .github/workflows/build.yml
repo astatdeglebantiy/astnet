@@ -80,6 +80,9 @@ jobs:
           done
           grep -F "Lost $(cat "$keys/b.id")" "$keys/a.run"
 
+      - name: Test isolated multi-relay routing
+        run: bash tools/test-routing.sh target/debug/astnet
+
   build:
     needs: check
     runs-on: ubuntu-24.04

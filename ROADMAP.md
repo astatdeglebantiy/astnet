@@ -60,9 +60,11 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Echo originator and CLI (physical ping verified, including DIR-300)
 - [x] Explicitly enabled single-relay forwarding (physical ping via DIR-300 reported by owner)
 - [x] Bounded on-demand echo discovery (CI passed; automatic single-relay and direct physical ping reported by owner)
-- [ ] Validate multi-hop and cyclic topologies; persistent route selection remains future work
+- [ ] Validate multi-hop and cyclic topologies (isolated CI test added; result pending)
+- [ ] Persistent route selection and independent link failure handling
 - [x] Validate direct native echo request and reply on hardware
-- [ ] Three-node isolated and physical routing tests
+- [x] Three-node physical routing verified by project owner (DIR-300, automatic next-hop selection)
+- [ ] Isolated routing without any IP addresses (CI test added)
 
 ## Release tooling
 
@@ -70,6 +72,6 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Updater installation and current-version check verified by project owner
 - [ ] Verify actual upgrade from 0.0.1 to 0.0.2
 - [ ] Signed release manifests
-- [x] Remove REST API dependency from nightly updater (implementation; installation test pending)
+- [x] Remove REST API dependency from nightly updater (installation verified by project owner)
 
 - [x] Rolling nightly publication and development install verified by project owner; stable switching remains to be tested
