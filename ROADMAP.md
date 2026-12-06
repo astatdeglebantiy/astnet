@@ -55,11 +55,11 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 
 - [x] Draft native network architecture ([AST-0201](docs/standards/AST-0201.md))
 - [x] Implement single-process multi-interface discovery (physical Wi-Fi discovery/loss with two interfaces opened reported by owner)
-- [ ] Unified next-hop selection
-- [x] Signed echo envelope and bounded duplicate suppression; direct echo responder (CI pending)
-- [ ] Echo originator and CLI
+- [x] Unified direct next-hop selection (CI pending)
+- [x] Signed echo envelope and bounded duplicate suppression; direct echo responder (CI passed)
+- [x] Echo originator and CLI (CI pending)
 - [ ] Explicitly enabled forwarding between links
-- [ ] Native echo request and reply
+- [ ] Validate native echo request and reply in CI and on hardware
 - [ ] Three-node isolated and physical routing tests
 
 ## Release tooling

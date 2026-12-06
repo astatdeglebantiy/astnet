@@ -105,6 +105,16 @@ sudo astnet run eth0,wlan0
 
 This discovers neighbors on each interface independently; it does not yet forward packets between them.
 
+### Native ping (nightly)
+
+With the target running ASTNet, stop the local run process and use:
+
+```sh
+sudo astnet ping eth0 <node-id>
+```
+
+Replace the interface and Node ID with actual values. Ping discovers a direct authenticated neighbor, sends one signed echo and reports round-trip time. It accepts a comma-separated interface list. No IP or transit routing is required or supported yet.
+
 ## Identity and diagnostics
 
 Node keys are stored in /var/lib/astnet/identity.key. Back up the private key securely; never share it or copy it to another node. To display the public Node ID:

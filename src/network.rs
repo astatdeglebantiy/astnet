@@ -2,7 +2,10 @@
 #![forbid(unsafe_code)]
 
 use ed25519_compact::{KeyPair, PublicKey, Signature};
-use std::time::{Duration, Instant};
+use std::{
+    io,
+    time::{Duration, Instant},
+};
 
 pub const ECHO_REQUEST: u8 = 4;
 pub const ECHO_REPLY: u8 = 5;
@@ -13,6 +16,21 @@ const CACHE_LIMIT: usize = 256;
 const CACHE_TTL: Duration = Duration::from_secs(60);
 
 pub type NodeId = [u8; 32];
+
+pub fn parse_id(text: &str) -> io::Result<NodeId> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "expected 64 hex digits");
+    if text.len() != 64 || !text.is_ascii() {
+        return Err(invalid());
+    }
+    let mut id = [0; 32];
+    for (i, byte) in id.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).map_err(|_| invalid())?;
+    }
+    if id == [0; 32] {
+        return Err(invalid());
+    }
+    Ok(id)
+}
 
 pub struct Envelope {
     pub source: NodeId,
@@ -136,6 +154,15 @@ impl ReplayCache {
 mod tests {
     use super::*;
     use ed25519_compact::Seed;
+
+    #[test]
+    fn node_id_parsing() {
+        assert_eq!(parse_id(&"ab".repeat(32)).unwrap(), [0xab; 32]);
+        assert!(parse_id(&"00".repeat(32)).is_err());
+        assert!(parse_id(&"gg".repeat(32)).is_err());
+        assert!(parse_id(&"é".repeat(32)).is_err());
+        assert!(parse_id("ab").is_err());
+    }
 
     #[test]
     fn signed_echo_and_replay() {

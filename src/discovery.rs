@@ -4,7 +4,7 @@
 use crate::{
     identity,
     link::Link,
-    network::{self, Envelope, ReplayCache},
+    network::{self, Envelope, NodeId, ReplayCache},
     packet::{self, BROADCAST, CONFIRM, CONFIRM_LEN, HELLO, HELLO_LEN, REPLY, REPLY_LEN},
 };
 use ed25519_compact::{KeyPair, PublicKey, Signature};
@@ -145,6 +145,23 @@ fn hello(link: &Link, id: [u8; 32], challenge: [u8; 16]) -> io::Result<()> {
     )
 }
 
+struct Probe {
+    target: NodeId,
+    nonce: [u8; 16],
+    sent: Instant,
+    link: usize,
+    mac: [u8; 6],
+}
+
+impl Probe {
+    fn matches(&self, envelope: &Envelope, index: usize, mac: [u8; 6]) -> bool {
+        envelope.source == self.target
+            && envelope.nonce == self.nonce
+            && self.link == index
+            && self.mac == mac
+    }
+}
+
 struct State {
     challenge: [u8; 16],
     pending: Vec<Pending>,
@@ -155,6 +172,7 @@ struct State {
     challenge_until: Instant,
     next_hello: Instant,
     last_network: Option<Instant>,
+    echo: Option<(Envelope, [u8; 6])>,
 }
 
 impl State {
@@ -170,6 +188,7 @@ impl State {
             challenge_until: now,
             next_hello: now,
             last_network: None,
+            echo: None,
         }
     }
 
@@ -205,7 +224,7 @@ impl State {
         }
         let now = Instant::now();
         match (mode, p.kind) {
-            ("listen" | "run", HELLO) if p.dst == BROADCAST => {
+            ("listen" | "run" | "ping", HELLO) if p.dst == BROADCAST => {
                 if p.payload[..32] == id
                     || self.pending.len() >= MAX_PENDING
                     || self
@@ -230,12 +249,12 @@ impl State {
                     expires: now + TTL,
                 });
             }
-            ("listen" | "run", CONFIRM) if p.dst == link.mac => {
+            ("listen" | "run" | "ping", CONFIRM) if p.dst == link.mac => {
                 if let Some(peer) = take_confirm(&mut self.pending, p.src, p.payload, now) {
                     observe(&mut self.peers, peer, p.src, now, interface);
                 }
             }
-            ("discover" | "run", REPLY) if p.dst == link.mac => {
+            ("discover" | "run" | "ping", REPLY) if p.dst == link.mac => {
                 if now >= self.challenge_until
                     || p.payload[32..48] != self.challenge
                     || p.payload[..32] == id
@@ -265,7 +284,7 @@ impl State {
                 observe(&mut self.peers, transcript.responder, p.src, now, interface);
                 self.found.push(transcript.responder);
             }
-            ("run", network::ECHO_REQUEST | network::ECHO_REPLY) if p.dst == link.mac => {
+            ("run" | "ping", network::ECHO_REQUEST | network::ECHO_REPLY) if p.dst == link.mac => {
                 if !self.peers.iter().any(|peer| peer.mac == p.src)
                     || self
                         .last_network
@@ -294,6 +313,8 @@ impl State {
                         p.src,
                         &packet::encode(p.src, link.mac, network::ECHO_REPLY, &reply.encode()),
                     )?;
+                } else if mode == "ping" {
+                    self.echo = Some((envelope, p.src));
                 }
             }
             _ => {}
@@ -302,16 +323,73 @@ impl State {
     }
 }
 
-pub fn run(mode: &str, links: &[Link], key: &KeyPair) -> io::Result<()> {
+fn direct_route(states: &[State], target: NodeId, now: Instant) -> Option<(usize, [u8; 6])> {
+    states.iter().enumerate().find_map(|(index, state)| {
+        state
+            .peers
+            .iter()
+            .find(|peer| peer.id == target && now.duration_since(peer.seen) < PEER_TTL)
+            .map(|peer| (index, peer.mac))
+    })
+}
+
+pub fn run(mode: &str, links: &[Link], key: &KeyPair, target: Option<NodeId>) -> io::Result<()> {
+    if target == Some(*key.pk) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "cannot ping local Node ID",
+        ));
+    }
     let mut states: Vec<_> = links.iter().map(|_| State::new()).collect();
     let deadline = Instant::now() + TTL;
+    let discovery_deadline = Instant::now() + Duration::from_secs(10);
     let mut cache = ReplayCache::new();
+    let mut probe: Option<Probe> = None;
     loop {
         if mode == "discover" && Instant::now() >= deadline {
             break;
         }
-        for (link, state) in links.iter().zip(&mut states) {
+        for (index, (link, state)) in links.iter().zip(&mut states).enumerate() {
             state.step(mode, link, key, &mut cache)?;
+            if let (Some((envelope, mac)), Some(request)) = (state.echo.take(), &probe) {
+                if request.matches(&envelope, index, mac) {
+                    println!(
+                        "Reply from {} on {}: {:.3} ms (authenticated)",
+                        identity::hex(&envelope.source),
+                        link.name,
+                        request.sent.elapsed().as_secs_f64() * 1000.0
+                    );
+                    return Ok(());
+                }
+            }
+        }
+        if let Some(target) = target {
+            if let Some(request) = &probe {
+                if request.sent.elapsed() >= TTL {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "echo reply timeout"));
+                }
+            } else if let Some((index, mac)) = direct_route(&states, target, Instant::now()) {
+                let nonce = identity::random()?;
+                let envelope = Envelope::new(key, target, nonce, network::ECHO_REQUEST);
+                let link = &links[index];
+                let sent = Instant::now();
+                link.send(
+                    mac,
+                    &packet::encode(mac, link.mac, network::ECHO_REQUEST, &envelope.encode()),
+                )?;
+                probe = Some(Probe {
+                    target,
+                    nonce,
+                    sent,
+                    link: index,
+                    mac,
+                });
+            } else if Instant::now() >= discovery_deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "no authenticated direct route",
+                ));
+            }
         }
     }
     if states.iter().any(|state| !state.found.is_empty()) {
@@ -328,6 +406,16 @@ pub fn run(mode: &str, links: &[Link], key: &KeyPair) -> io::Result<()> {
 mod tests {
     use super::*;
     use ed25519_compact::Seed;
+
+    #[test]
+    fn direct_route_selection() {
+        let now = Instant::now();
+        let mut states = [State::new(), State::new()];
+        observe(&mut states[1].peers, [1; 32], [2; 6], now, "test");
+        assert_eq!(direct_route(&states, [1; 32], now), Some((1, [2; 6])));
+        assert_eq!(direct_route(&states, [3; 32], now), None);
+        assert_eq!(direct_route(&states, [1; 32], now + PEER_TTL), None);
+    }
 
     #[test]
     fn peer_lifetime_and_capacity() {
