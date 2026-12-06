@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MPL-2.0
+[Unit]
+Description=Daily ASTNet release update check
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target

@@ -27,7 +27,7 @@ Measure binary size, RSS, idle CPU, throughput, latency, overhead, dependencies 
 - [x] Repository and MPL-2.0 license
 - [x] Cargo project and documentation
 - [x] CI and tagged release configuration
-- [ ] Verify first successful CI run
+- [x] Verify first successful CI run
 
 ## First Contact
 
@@ -35,5 +35,19 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 
 - [x] Experimental wire specification and implementation
 - [x] Bounded packet parsing tests
-- [ ] CI build and namespace exchange verified
-- [ ] Physical DIR-300 exchange verified
+- [x] CI build and namespace exchange verified
+- [x] Physical DIR-300 exchange verified (Samsung Ethernet ↔ Acer Wi-Fi, both directions, reported by project owner)
+
+## Discovery & Identity (0.0.2)
+
+- [x] Draft identity and authenticated discovery architecture ([AST-0601](docs/standards/AST-0601.md))
+- [ ] Finalize canonical wire format and crypto dependency lock
+- [ ] Implement persistent keys and mutual authenticated discovery
+- [ ] Add bounded peer state and replay tests
+- [ ] Validate CI and hardware
+
+## Release tooling
+
+- [x] Optional updater and systemd timer implemented
+- [ ] Verify updater on physical devices
+- [ ] Signed release manifests

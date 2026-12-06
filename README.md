@@ -6,7 +6,7 @@ Independent infrastructure. Distributed information. Autonomous communication.
 
 ASTNet is an experimental network architecture for low-resource devices, autonomous segments and replicated information.
 
-**Status:** 0.0.1 — First Contact, pending physical validation. Only unauthenticated local Ethernet discovery is implemented.
+**Status:** 0.0.1 — First Contact, physically validated on DIR-300 B5 (Ethernet ↔ Wi-Fi). Only unauthenticated local Ethernet discovery is implemented.
 
 ## Build
 
@@ -34,6 +34,8 @@ sudo ./target/release/astnet discover enp3s0
 The discover command prints responding MAC addresses for three seconds. Stop the listener with Ctrl-C. Raw sockets require CAP_NET_RAW. Do not use a production or third-party LAN for this experimental protocol.
 
 Inspect frames with `sudo tcpdump -eni enp3s0 ether proto 0x88b5`. No IP address is required; existing IP traffic may coexist. For a strict no-IP test use dedicated isolated interfaces with IP configuration disabled, or the namespace test in CI.
+
+For direct installation and optional automatic updates, see [Updates](docs/UPDATES.md).
 
 CI builds Linux x86_64, i686 and aarch64 binaries. Tagged versions matching Cargo.toml produce prereleases after successful checks.
 
