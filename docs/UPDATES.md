@@ -8,7 +8,7 @@ On Arch Linux (requires the usual sudo access):
 
 ```sh
 sudo pacman -S --needed curl jq
-curl -fLO https://raw.githubusercontent.com/astatdeglebantiy/astnet/v0.0.2/tools/astnet-update
+curl -fLO https://raw.githubusercontent.com/astatdeglebantiy/astnet/v0.0.3/tools/astnet-update
 # Review the script before installing it as root.
 sudo install -m 0755 astnet-update /usr/local/bin/astnet-update
 sudo astnet-update
@@ -19,10 +19,10 @@ astnet --version
 
 After successful main-branch CI, a rolling prerelease named nightly publishes the three architecture archives, BUILD_SHA (the full SHA-256 Git commit ID), and SHA256SUMS. The current updater downloads public nightly release assets directly over HTTPS with cache-busting query parameters, without GitHub REST API requests or jq in development mode. It verifies BUILD_SHA against SHA256SUMS, the archive against the same manifest, and the binary version against BUILD_SHA. A consistently stale CDN response remains possible; no independent freshness guarantee is provided. Numbered release selection still uses one API request and jq. Its tag is only a release label; BUILD_SHA and the binary's --version identify the actual source commit. The versioned release pipeline remains independent.
 
-For development, replace the older v0.0.2 updater once (review before installing):
+For development, use the v0.0.3 updater or newer (review before installing):
 
 ```sh
-curl -fL "https://raw.githubusercontent.com/astatdeglebantiy/astnet/main/tools/astnet-update?ts=$(date +%s)" -o astnet-update
+curl -fL https://raw.githubusercontent.com/astatdeglebantiy/astnet/v0.0.3/tools/astnet-update -o astnet-update
 sh -n astnet-update && sudo install -m 0755 astnet-update /usr/local/bin/astnet-update
 sudo astnet-update --dev
 astnet --version

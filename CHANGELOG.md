@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.3 — Network
+
+- One node identity across up to eight Ethernet-compatible interfaces.
+- Signed native echo requests and replies addressed by Node ID; automatic direct or multi-relay discovery, optional explicit first hop.
+- Explicit relay opt-in, bounded fanout, hop budget, duplicate suppression and temporary reverse paths.
+- Verified in-memory route hints with expiry and neighbor validation.
+- Temporary link-down isolation and recovery without restarting other interfaces.
+- Five-node isolated CI tests with no IP addresses: relay opt-in, multi-hop, cycles, cached routes, failover and recovery.
+- Physical direct and single-relay echo verified on Acer, Samsung and Raspberry Pi 5, including DIR-300.
+- Nightly updater no longer uses GitHub REST API; numbered releases still do.
+
+Experimental prerelease: no reliable application transport, encryption or authorization yet. Cached remote paths can become stale; a lost ping is not automatically retried. Permanent interface replacement requires restarting the node. Physical link-failure recovery has not been tested. Release checksums are not independently signed.
+
 ## 0.0.2 — Discovery & Identity
 
 - Persistent Ed25519 node identities with automatic initialization.
