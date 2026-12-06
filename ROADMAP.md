@@ -49,5 +49,6 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 ## Release tooling
 
 - [x] Optional updater and systemd timer implemented
-- [ ] Verify updater on physical devices
+- [x] Updater installation and current-version check verified by project owner
+- [ ] Verify actual upgrade from 0.0.1 to 0.0.2
 - [ ] Signed release manifests
