@@ -1,44 +1,86 @@
 // SPDX-License-Identifier: MPL-2.0
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
-use std::process::ExitCode;
+#[allow(unsafe_code)]
+mod link;
+mod packet;
 
-const VERSION: &str = concat!("astnet ", env!("CARGO_PKG_VERSION"));
-const HELP: &str = "Usage: astnet [--help | --version]";
+use link::Link;
+use packet::{BROADCAST, HELLO, REPLY};
+use std::{
+    fs::File,
+    io::{self, Read},
+    process::ExitCode,
+    time::{Duration, Instant},
+};
 
-fn command(arg: Option<&str>) -> Option<&'static str> {
-    match arg {
-        None | Some("--help" | "-h") => Some(HELP),
-        Some("--version" | "-V") => Some(VERSION),
-        _ => None,
+const HELP: &str = "Usage: astnet <listen|discover> <interface>\n       astnet --version";
+
+fn run(mode: &str, interface: &str) -> io::Result<()> {
+    let link = Link::open(interface)?;
+    let mut buf = [0; 1514];
+    let mut token = [0; 8];
+    if mode == "discover" {
+        File::open("/dev/urandom")?.read_exact(&mut token)?;
+        link.send(BROADCAST, &packet::encode(BROADCAST, link.mac, HELLO, token))?;
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut found = false;
+    let mut last_reply = None;
+    loop {
+        let timeout = if mode == "discover" {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            Some(left)
+        } else {
+            None
+        };
+        let Some(n) = link.receive(&mut buf, timeout)? else {
+            continue;
+        };
+        let Some(p) = packet::decode(&buf[..n]) else {
+            continue;
+        };
+        if p.src == link.mac || (p.dst != link.mac && p.dst != BROADCAST) {
+            continue;
+        }
+        if mode == "listen" && p.kind == HELLO {
+            // Bound reply rate even on a hostile local link.
+            if last_reply.is_some_and(|t: Instant| t.elapsed() < Duration::from_millis(100)) {
+                continue;
+            }
+            link.send(p.src, &packet::encode(p.src, link.mac, REPLY, p.token))?;
+            last_reply = Some(Instant::now());
+        } else if mode == "discover" && p.kind == REPLY && p.dst == link.mac && p.token == token {
+            println!("{:02x?}", p.src);
+            found = true;
+        }
+    }
+    if found {
+        Ok(())
+    } else {
+        Err(io::Error::new(io::ErrorKind::TimedOut, "no ASTNet reply"))
     }
 }
 
 fn main() -> ExitCode {
-    let mut args = std::env::args_os().skip(1);
-    let arg = args.next();
-    let output = match arg.as_deref() {
-        None => command(None),
-        Some(value) => value.to_str().and_then(|s| command(Some(s))),
-    };
-    if let (Some(output), None) = (output, args.next()) {
-        println!("{output}");
-        ExitCode::SUCCESS
-    } else {
-        eprintln!("{HELP}");
-        ExitCode::from(2)
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let args: Vec<_> = args.iter().map(|a| a.to_str()).collect();
+    match args.as_slice() {
+        [] | [Some("--help" | "-h")] => println!("{HELP}"),
+        [Some("--version" | "-V")] => println!("astnet {}", env!("CARGO_PKG_VERSION")),
+        [Some(mode @ ("listen" | "discover")), Some(interface)] => {
+            if let Err(e) = run(mode, interface) {
+                eprintln!("astnet: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+        _ => {
+            eprintln!("{HELP}");
+            return ExitCode::from(2);
+        }
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn commands() {
-        assert_eq!(command(None), Some(HELP));
-        assert_eq!(command(Some("--help")), Some(HELP));
-        assert_eq!(command(Some("--version")), Some(VERSION));
-        assert_eq!(command(Some("unknown")), None);
-    }
+    ExitCode::SUCCESS
 }

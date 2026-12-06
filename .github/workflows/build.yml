@@ -5,6 +5,7 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,6 +19,24 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Test isolated Ethernet exchange
+        run: |
+          cargo build --locked
+          sudo ip netns add ast-a
+          sudo ip netns add ast-b
+          trap 'sudo ip netns pids ast-a | xargs -r sudo kill; sudo ip netns del ast-a; sudo ip netns del ast-b' EXIT
+          sudo ip link add ast-a0 type veth peer name ast-b0
+          sudo ip link set ast-a0 netns ast-a
+          sudo ip link set ast-b0 netns ast-b
+          for pair in 'ast-a ast-a0' 'ast-b ast-b0'; do
+            read -r ns dev <<< "$pair"
+            sudo ip netns exec "$ns" sysctl -qw net.ipv6.conf.all.disable_ipv6=1
+            sudo ip -n "$ns" link set "$dev" up
+            sudo ip -n "$ns" addr show dev "$dev"
+          done
+          sudo ip netns exec ast-a "$PWD/target/debug/astnet" listen ast-a0 &
+          sleep 1
+          sudo ip netns exec ast-b "$PWD/target/debug/astnet" discover ast-b0
 
   build:
     needs: check

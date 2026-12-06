@@ -32,3 +32,8 @@ Measure binary size, RSS, idle CPU, throughput, latency, overhead, dependencies 
 ## First Contact
 
 Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify the packet format, implement bounded parsing and Linux AF_PACKET access, then validate on physical hardware. Do not reflash the router initially.
+
+- [x] Experimental wire specification and implementation
+- [x] Bounded packet parsing tests
+- [ ] CI build and namespace exchange verified
+- [ ] Physical DIR-300 exchange verified

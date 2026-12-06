@@ -4,22 +4,39 @@
 
 Independent infrastructure. Distributed information. Autonomous communication.
 
-ASTNet is an experimental network architecture for low-resource devices, autonomous segments and replicated information. Native communication is intended to operate without TCP/IP; external IP networks are optional carriers.
+ASTNet is an experimental network architecture for low-resource devices, autonomous segments and replicated information.
 
-**Status:** Foundation (0.0.0). No network protocol is implemented yet.
+**Status:** 0.0.1 — First Contact, pending physical validation. Only unauthenticated local Ethernet discovery is implemented.
 
 ## Build
-
-Requires Rust stable and Cargo on Linux.
 
 ```sh
 cargo build --release --locked
 cargo test --locked
-cargo run -- --version
 ```
 
-CI builds Linux x86_64, i686 and aarch64 binaries. Tagged versions matching Cargo.toml produce GitHub releases after successful checks.
+## First contact
 
-See [Codex](CODEX.md) and [Roadmap](ROADMAP.md).
+Connect two Linux computers to an isolated, authorized Ethernet LAN (DIR-300 LAN ports, WAN disconnected). Find the interface on each computer with `ip -br link`; ensure it is up.
+
+On the first computer:
+
+```sh
+sudo ./target/release/astnet listen enp3s0
+```
+
+On the second computer (substitute its interface name):
+
+```sh
+sudo ./target/release/astnet discover enp3s0
+```
+
+The discover command prints responding MAC addresses for three seconds. Stop the listener with Ctrl-C. Raw sockets require CAP_NET_RAW. Do not use a production or third-party LAN for this experimental protocol.
+
+Inspect frames with `sudo tcpdump -eni enp3s0 ether proto 0x88b5`. No IP address is required; existing IP traffic may coexist. For a strict no-IP test use dedicated isolated interfaces with IP configuration disabled, or the namespace test in CI.
+
+CI builds Linux x86_64, i686 and aarch64 binaries. Tagged versions matching Cargo.toml produce prereleases after successful checks.
+
+See [Codex](CODEX.md), [Roadmap](ROADMAP.md), and [Ethernet Binding](docs/standards/AST-0101.md).
 
 License: MPL-2.0.
