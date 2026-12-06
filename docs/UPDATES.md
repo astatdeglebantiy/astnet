@@ -8,7 +8,7 @@ On Arch Linux (requires the usual sudo access):
 
 ```sh
 sudo pacman -S --needed curl jq
-curl -fLO https://raw.githubusercontent.com/astatdeglebantiy/astnet/d11d9783e827460d5e3d8f271d5456e532e8b01fc158708dee88d09a3f1233ea/tools/astnet-update
+curl -fLO https://raw.githubusercontent.com/astatdeglebantiy/astnet/v0.0.2/tools/astnet-update
 # Review the script before installing it as root.
 sudo install -m 0755 astnet-update /usr/local/bin/astnet-update
 sudo astnet-update

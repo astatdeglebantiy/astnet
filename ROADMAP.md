@@ -48,7 +48,18 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Add bounded pending handshake state and replay test (CI passed)
 - [x] Add bounded in-memory neighbor table and periodic automatic discovery (CI passed)
 - [x] Validate CI and physical discovery/loss detection (Samsung Ethernet and Acer Wi-Fi, reported by project owner)
-- [ ] Verify numbered release assets and installation
+- [x] Publish numbered release and verify asset availability (v0.0.2)
+- [ ] Verify numbered release installation
+
+## Network (0.0.3)
+
+- [x] Draft native network architecture ([AST-0201](docs/standards/AST-0201.md))
+- [x] Implement single-process multi-interface discovery (CI pending)
+- [ ] Unified next-hop selection
+- [ ] Signed network packet format and bounded duplicate suppression
+- [ ] Explicitly enabled forwarding between links
+- [ ] Native echo request and reply
+- [ ] Three-node isolated and physical routing tests
 
 ## Release tooling
 

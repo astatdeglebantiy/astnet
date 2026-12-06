@@ -9,6 +9,7 @@ use std::{
 };
 
 pub struct Link {
+    pub name: String,
     fd: OwnedFd,
     index: i32,
     pub mac: [u8; 6],
@@ -61,6 +62,7 @@ impl Link {
         // SAFETY: raw is a newly created, valid, uniquely owned descriptor.
         let fd = unsafe { OwnedFd::from_raw_fd(raw) };
         let link = Self {
+            name: interface.to_owned(),
             fd,
             index: index as i32,
             mac,

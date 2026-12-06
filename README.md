@@ -22,7 +22,7 @@ sudo apt install curl jq
 Download the updater:
 
 ```sh
-curl -fL https://raw.githubusercontent.com/astatdeglebantiy/astnet/d11d9783e827460d5e3d8f271d5456e532e8b01fc158708dee88d09a3f1233ea/tools/astnet-update -o astnet-update
+curl -fL https://raw.githubusercontent.com/astatdeglebantiy/astnet/v0.0.2/tools/astnet-update -o astnet-update
 ```
 
 Review the downloaded script before granting root access. Install the updater and the latest numbered release:
@@ -42,7 +42,7 @@ astnet --version
 ip -br link
 ```
 
-The updater selects your CPU architecture automatically, verifies the archive checksum and installs ASTNet into /usr/local/bin. The pinned updater URL avoids stale branch caches. Internet access is needed for installation, not for ASTNet communication.
+The updater selects your CPU architecture automatically, verifies the archive checksum and installs ASTNet into /usr/local/bin. The versioned updater URL avoids stale branch caches. Internet access is needed for installation, not for ASTNet communication.
 
 ## Run a node
 
@@ -90,9 +90,20 @@ Stop running nodes before switching versions. The updater does not restart proce
 
 - **0.0.1 — First Contact:** Ethernet discovery, physically tested over DIR-300 B5 (Ethernet ↔ Wi-Fi).
 - **0.0.2 — Discovery & Identity:** persistent Ed25519 identities, authenticated discovery, automatic neighbor tracking; CI and physical discovery/loss tests passed.
-- Routing, reliable transport, replicated information and services are future milestones.
+- **0.0.3 — Network (development):** multi-interface discovery and a planned native routing layer.
+- Reliable transport, replicated information and services are future milestones.
 
 The neighbor table is limited to 128 entries; peers expire after 20 seconds without a verified handshake. This is experimental software, not a production network or a replacement for the Internet yet. Authentication does not establish trust or encryption.
+
+### Multi-interface node (nightly)
+
+Use comma-separated interface names to attach a single node identity to several links:
+
+```sh
+sudo astnet run eth0,wlan0
+```
+
+This discovers neighbors on each interface independently; it does not yet forward packets between them.
 
 ## Identity and diagnostics
 

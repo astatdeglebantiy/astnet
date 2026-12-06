@@ -10,10 +10,27 @@ mod packet;
 use link::Link;
 use std::{io, path::Path, process::ExitCode};
 
-const HELP: &str = "Usage: astnet <run|listen|discover> <interface> [key-file]\n       astnet identity <init|show> [key-file]\n       astnet --version";
+const HELP: &str = "Usage: astnet <run|listen|discover> <interface[,interface...]> [key-file]\n       astnet identity <init|show> [key-file]\n       astnet --version";
 
 fn run(mode: &str, interface: &str, key_file: Option<&str>) -> io::Result<()> {
-    let link = Link::open(interface)?;
+    let names: Vec<_> = interface.split(',').collect();
+    if names.len() > 8 || (mode != "run" && names.len() != 1) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "run accepts up to eight interfaces; diagnostics accept one",
+        ));
+    }
+    let mut links = Vec::with_capacity(names.len());
+    for name in names {
+        let link = Link::open(name)?;
+        if links.iter().any(|other: &Link| other.name == link.name) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "duplicate interface",
+            ));
+        }
+        links.push(link);
+    }
     let key = match key_file {
         Some(path) => identity::load(Path::new(path))?,
         None => {
@@ -22,7 +39,10 @@ fn run(mode: &str, interface: &str, key_file: Option<&str>) -> io::Result<()> {
         }
     };
     eprintln!("Node ID: {}", identity::hex(&*key.pk));
-    discovery::run(mode, &link, &key)
+    for link in &links {
+        eprintln!("Interface: {} ({:02x?})", link.name, link.mac);
+    }
+    discovery::run(mode, &links, &key)
 }
 
 fn main() -> ExitCode {

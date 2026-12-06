@@ -102,10 +102,10 @@ struct Peer {
     seen: Instant,
 }
 
-fn expire(peers: &mut Vec<Peer>, now: Instant) {
+fn expire(peers: &mut Vec<Peer>, now: Instant, interface: &str) {
     peers.retain(|p| {
         if now.duration_since(p.seen) >= PEER_TTL {
-            println!("Lost {}", identity::hex(&p.id));
+            println!("Lost {} on {interface}", identity::hex(&p.id));
             false
         } else {
             true
@@ -113,16 +113,22 @@ fn expire(peers: &mut Vec<Peer>, now: Instant) {
     });
 }
 
-fn observe(peers: &mut Vec<Peer>, id: [u8; 32], mac: [u8; 6], now: Instant) {
+fn observe(
+    peers: &mut Vec<Peer>,
+    id: [u8; 32],
+    mac: [u8; 6],
+    now: Instant,
+    interface: &str,
+) {
     if let Some(peer) = peers.iter_mut().find(|p| p.id == id) {
         if peer.mac != mac {
-            println!("Moved {} via {:02x?}", identity::hex(&id), mac);
+            println!("Moved {} via {:02x?} on {interface}", identity::hex(&id), mac);
         }
         peer.mac = mac;
         peer.seen = now;
     } else if peers.len() < MAX_PEERS {
         peers.push(Peer { id, mac, seen: now });
-        println!("Authenticated {} via {:02x?}", identity::hex(&id), mac);
+        println!("Authenticated {} via {:02x?} on {interface}", identity::hex(&id), mac);
     }
 }
 
@@ -136,53 +142,66 @@ fn hello(link: &Link, id: [u8; 32], challenge: [u8; 16]) -> io::Result<()> {
     )
 }
 
-pub fn run(mode: &str, link: &Link, key: &KeyPair) -> io::Result<()> {
-    let mut buf = [0; 1514];
-    let mut challenge = [0; 16];
-    let id = *key.pk;
-    let mut pending = Vec::with_capacity(MAX_PENDING);
-    let mut found = Vec::with_capacity(MAX_PENDING);
-    let mut peers = Vec::with_capacity(MAX_PEERS);
-    let mut last_hello: Option<Instant> = None;
-    let mut last_reply: Option<Instant> = None;
-    let mut challenge_until = Instant::now();
-    let mut next_hello = Instant::now();
-    let deadline = Instant::now() + TTL;
-    loop {
+struct State {
+    challenge: [u8; 16],
+    pending: Vec<Pending>,
+    found: Vec<[u8; 32]>,
+    peers: Vec<Peer>,
+    last_hello: Option<Instant>,
+    last_reply: Option<Instant>,
+    challenge_until: Instant,
+    next_hello: Instant,
+}
+
+impl State {
+    fn new() -> Self {
         let now = Instant::now();
-        if mode == "discover" && now >= deadline {
-            break;
+        Self {
+            challenge: [0; 16],
+            pending: Vec::with_capacity(MAX_PENDING),
+            found: Vec::with_capacity(MAX_PENDING),
+            peers: Vec::with_capacity(MAX_PEERS),
+            last_hello: None,
+            last_reply: None,
+            challenge_until: now,
+            next_hello: now,
         }
-        if mode != "listen" && now >= next_hello {
-            challenge = identity::random()?;
-            hello(link, id, challenge)?;
-            challenge_until = now + TTL;
+    }
+
+    fn step(&mut self, mode: &str, link: &Link, key: &KeyPair) -> io::Result<()> {
+        let interface = &link.name;
+        let id = *key.pk;
+        let now = Instant::now();
+        expire(&mut self.peers, now, interface);
+        self.pending.retain(|p| p.expires > now);
+        if mode != "listen" && now >= self.next_hello {
+            self.challenge = identity::random()?;
             let jitter = u64::from(identity::random::<1>()?[0]) * 4;
-            next_hello = now + Duration::from_millis(4000 + jitter);
-            found.clear();
+            self.next_hello = now + Duration::from_millis(4000 + jitter);
+            self.found.clear();
+            self.challenge_until = now + TTL;
+            hello(link, id, self.challenge)?;
         }
-        expire(&mut peers, now);
-        pending.retain(|p: &Pending| p.expires > now);
-        let timeout = Duration::from_millis(200);
-        let Some(n) = link.receive(&mut buf, Some(timeout))? else {
-            continue;
+        let mut buf = [0; 1514];
+        let Some(n) = link.receive(&mut buf, Some(Duration::from_millis(20)))? else {
+            return Ok(());
         };
         let Some(p) = packet::decode(&buf[..n]) else {
-            continue;
+            return Ok(());
         };
         if p.src == link.mac || (p.dst != link.mac && p.dst != BROADCAST) {
-            continue;
+            return Ok(());
         }
         let now = Instant::now();
         match (mode, p.kind) {
             ("listen" | "run", HELLO) if p.dst == BROADCAST => {
                 if p.payload[..32] == id
-                    || pending.len() >= MAX_PENDING
-                    || last_hello.is_some_and(|t| now.duration_since(t) < RATE)
+                    || self.pending.len() >= MAX_PENDING
+                    || self.last_hello.is_some_and(|t| now.duration_since(t) < RATE)
                 {
-                    continue;
+                    return Ok(());
                 }
-                last_hello = Some(now);
+                self.last_hello = Some(now);
                 let transcript = Transcript {
                     initiator_mac: p.src,
                     responder_mac: link.mac,
@@ -193,54 +212,68 @@ pub fn run(mode: &str, link: &Link, key: &KeyPair) -> io::Result<()> {
                 };
                 let reply = transcript.reply(key);
                 link.send(p.src, &packet::encode(p.src, link.mac, REPLY, &reply))?;
-                pending.push(Pending {
+                self.pending.push(Pending {
                     transcript,
                     expires: now + TTL,
                 });
             }
             ("listen" | "run", CONFIRM) if p.dst == link.mac => {
-                if let Some(peer) = take_confirm(&mut pending, p.src, p.payload, now) {
-                    observe(&mut peers, peer, p.src, now);
+                if let Some(peer) = take_confirm(&mut self.pending, p.src, p.payload, now) {
+                    observe(&mut self.peers, peer, p.src, now, interface);
                 }
             }
             ("discover" | "run", REPLY) if p.dst == link.mac => {
-                if now >= challenge_until
-                    || p.payload[32..48] != challenge
+                if now >= self.challenge_until
+                    || p.payload[32..48] != self.challenge
                     || p.payload[..32] == id
-                    || found.len() >= MAX_PENDING
-                    || last_reply.is_some_and(|t| now.duration_since(t) < RATE)
+                    || self.found.len() >= MAX_PENDING
+                    || self.last_reply.is_some_and(|t| now.duration_since(t) < RATE)
                 {
-                    continue;
+                    return Ok(());
                 }
-                last_reply = Some(now);
+                self.last_reply = Some(now);
                 let transcript = Transcript {
                     initiator_mac: link.mac,
                     responder_mac: p.src,
                     initiator: id,
                     responder: p.payload[..32].try_into().unwrap(),
-                    challenge,
+                    challenge: self.challenge,
                     response: p.payload[48..64].try_into().unwrap(),
                 };
-                if found.contains(&transcript.responder)
+                if self.found.contains(&transcript.responder)
                     || !transcript.verify(REPLY, &p.payload[64..])
                 {
-                    continue;
+                    return Ok(());
                 }
                 let confirm = transcript.confirm(key);
                 link.send(p.src, &packet::encode(p.src, link.mac, CONFIRM, &confirm))?;
-                observe(&mut peers, transcript.responder, p.src, now);
-                found.push(transcript.responder);
+                observe(&mut self.peers, transcript.responder, p.src, now);
+                self.found.push(transcript.responder);
             }
             _ => {}
         }
+        Ok(())
     }
-    if found.is_empty() {
+}
+
+pub fn run(mode: &str, links: &[Link], key: &KeyPair) -> io::Result<()> {
+    let mut states: Vec<_> = links.iter().map(|_| State::new()).collect();
+    let deadline = Instant::now() + TTL;
+    loop {
+        if mode == "discover" && Instant::now() >= deadline {
+            break;
+        }
+        for (link, state) in links.iter().zip(&mut states) {
+            state.step(mode, link, key)?;
+        }
+    }
+    if states.iter().any(|state| !state.found.is_empty()) {
+        Ok(())
+    } else {
         Err(io::Error::new(
             io::ErrorKind::TimedOut,
             "no authenticated ASTNet reply",
         ))
-    } else {
-        Ok(())
     }
 }
 
@@ -253,16 +286,16 @@ mod tests {
     fn peer_lifetime_and_capacity() {
         let now = Instant::now();
         let mut peers = Vec::new();
-        observe(&mut peers, [1; 32], [2; 6], now);
-        observe(&mut peers, [1; 32], [4; 6], now + TTL);
+        observe(&mut peers, [1; 32], [2; 6], now, "test");
+        observe(&mut peers, [1; 32], [4; 6], now + TTL, "test");
         assert_eq!(peers.len(), 1);
         assert_eq!(peers[0].mac, [4; 6]);
-        expire(&mut peers, now + PEER_TTL);
+        expire(&mut peers, now + PEER_TTL, "test");
         assert_eq!(peers.len(), 1);
-        expire(&mut peers, now + PEER_TTL + TTL);
+        expire(&mut peers, now + PEER_TTL + TTL, "test");
         assert!(peers.is_empty());
         for i in 0..=MAX_PEERS {
-            observe(&mut peers, [i as u8; 32], [2; 6], now);
+            observe(&mut peers, [i as u8; 32], [2; 6], now, "test");
         }
         assert_eq!(peers.len(), MAX_PEERS);
     }
