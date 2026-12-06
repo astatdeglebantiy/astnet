@@ -113,22 +113,24 @@ fn expire(peers: &mut Vec<Peer>, now: Instant, interface: &str) {
     });
 }
 
-fn observe(
-    peers: &mut Vec<Peer>,
-    id: [u8; 32],
-    mac: [u8; 6],
-    now: Instant,
-    interface: &str,
-) {
+fn observe(peers: &mut Vec<Peer>, id: [u8; 32], mac: [u8; 6], now: Instant, interface: &str) {
     if let Some(peer) = peers.iter_mut().find(|p| p.id == id) {
         if peer.mac != mac {
-            println!("Moved {} via {:02x?} on {interface}", identity::hex(&id), mac);
+            println!(
+                "Moved {} via {:02x?} on {interface}",
+                identity::hex(&id),
+                mac
+            );
         }
         peer.mac = mac;
         peer.seen = now;
     } else if peers.len() < MAX_PEERS {
         peers.push(Peer { id, mac, seen: now });
-        println!("Authenticated {} via {:02x?} on {interface}", identity::hex(&id), mac);
+        println!(
+            "Authenticated {} via {:02x?} on {interface}",
+            identity::hex(&id),
+            mac
+        );
     }
 }
 
@@ -197,7 +199,9 @@ impl State {
             ("listen" | "run", HELLO) if p.dst == BROADCAST => {
                 if p.payload[..32] == id
                     || self.pending.len() >= MAX_PENDING
-                    || self.last_hello.is_some_and(|t| now.duration_since(t) < RATE)
+                    || self
+                        .last_hello
+                        .is_some_and(|t| now.duration_since(t) < RATE)
                 {
                     return Ok(());
                 }
@@ -227,7 +231,9 @@ impl State {
                     || p.payload[32..48] != self.challenge
                     || p.payload[..32] == id
                     || self.found.len() >= MAX_PENDING
-                    || self.last_reply.is_some_and(|t| now.duration_since(t) < RATE)
+                    || self
+                        .last_reply
+                        .is_some_and(|t| now.duration_since(t) < RATE)
                 {
                     return Ok(());
                 }
