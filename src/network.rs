@@ -103,8 +103,7 @@ impl Envelope {
         Some(packet)
     }
 
-    #[cfg(test)]
-    fn advance(&mut self) -> bool {
+    pub fn advance(&mut self) -> bool {
         if self.remaining <= 1 {
             return false;
         }
