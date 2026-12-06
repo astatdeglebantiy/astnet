@@ -70,7 +70,7 @@ pub fn init(path: &Path) -> io::Result<[u8; 32]> {
         .mode(0o600)
         .open(&temp)?;
     // Publish without overwriting an existing identity, even under contention.
-    let result = (|| {
+    let result: io::Result<[u8; 32]> = (|| {
         file.write_all(MAGIC)?;
         file.write_all(&seed)?;
         file.sync_all()?;
