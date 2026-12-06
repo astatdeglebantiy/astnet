@@ -1,6 +1,6 @@
 # Installing and updating ASTNet
 
-The updater is optional, separate from the native protocol, and requires ordinary HTTPS access to GitHub, curl, jq, and standard Linux utilities. It supports Linux x86_64, i686, aarch64 and experimental prereleases. It selects the highest complete numeric release among the newest 100 GitHub releases, never downgrades, and checks the exact archive against SHA256SUMS before replacing /usr/local/bin/astnet atomically. It does not restart running nodes.
+The updater is optional, separate from the native protocol, and requires ordinary HTTPS access to GitHub, curl, jq, and standard Linux utilities. It supports Linux x86_64, i686, aarch64 and experimental prereleases. It selects the highest complete numeric release among the newest 100 GitHub releases, never downgrades a numbered release automatically, and checks the exact archive against SHA256SUMS before replacing /usr/local/bin/astnet atomically. It does not restart running nodes.
 
 ## Install the updater
 
@@ -15,6 +15,18 @@ sudo astnet-update
 astnet --version
 ```
 
+## Development channel
+
+After successful main-branch CI, a rolling prerelease named nightly publishes the three architecture archives, BUILD_SHA (the full SHA-256 Git commit ID), and SHA256SUMS. Its tag is only a release label; BUILD_SHA and the binary's --version identify the actual source commit. The versioned release pipeline remains independent.
+
+```sh
+sudo astnet-update --dev
+astnet --version
+sudo astnet-update --stable
+```
+
+The first command opts into development for this invocation and installs the latest complete nightly. Repeat --dev to update it. The default command leaves an installed development build alone; --stable explicitly switches back to the highest available numbered release, including experimental prereleases. No identity files are changed. Stop running nodes before switching; wire or state format compatibility is not guaranteed. A failed checksum or version check leaves the previous executable installed. During concurrent publication, a transient checksum error is possible; retry once publication completes. The daily timer does not opt into development.
+ 
 ## Optional automatic checks
 
 From a checked-out ASTNet repository:

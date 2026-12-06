@@ -76,7 +76,10 @@ fn main() -> ExitCode {
     let args: Vec<_> = args.iter().map(|a| a.to_str()).collect();
     match args.as_slice() {
         [] | [Some("--help" | "-h")] => println!("{HELP}"),
-        [Some("--version" | "-V")] => println!("astnet {}", env!("CARGO_PKG_VERSION")),
+        [Some("--version" | "-V")] => match option_env!("ASTNET_BUILD_SHA") {
+            Some(sha) => println!("astnet {}-dev+{sha}", env!("CARGO_PKG_VERSION")),
+            None => println!("astnet {}", env!("CARGO_PKG_VERSION")),
+        },
         [Some("identity"), Some(mode @ ("init" | "show"))]
         | [Some("identity"), Some(mode @ ("init" | "show")), Some(_)] => {
             let path = std::path::Path::new(

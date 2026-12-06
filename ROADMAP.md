@@ -54,3 +54,5 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Updater installation and current-version check verified by project owner
 - [ ] Verify actual upgrade from 0.0.1 to 0.0.2
 - [ ] Signed release manifests
+
+- [x] Rolling nightly publication and explicit development/stable switching implemented (CI and hardware validation pending)

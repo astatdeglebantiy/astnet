@@ -6,6 +6,12 @@ export LC_ALL=C
 
 repo=astatdeglebantiy/astnet
 prefix=/usr/local/bin
+case "$#:$*" in
+    0:) channel=release ;;
+    1:--dev) channel=dev ;;
+    1:--stable) channel=stable ;;
+    *) echo "Usage: astnet-update [--dev|--stable]" >&2; exit 2 ;;
+esac
 case "$(uname -m)" in
     x86_64|aarch64) arch=$(uname -m) ;;
     i386|i486|i586|i686) arch=i686 ;;
@@ -33,40 +39,60 @@ download() {
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 120 "$@"
 }
 
-# GitHub's latest endpoint excludes prereleases. Select the highest complete
-# numeric release (including ASTNet experimental prereleases).
-download "https://api.github.com/repos/$repo/releases?per_page=100" -o "$work/releases.json"
-tag=$(jq -r --arg asset "$asset" '
-    .[] | select(.draft == false)
-    | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
-    | select(any(.assets[]; .name == $asset and .state == "uploaded"))
-    | select(any(.assets[]; .name == "SHA256SUMS" and .state == "uploaded"))
-    | .tag_name
-' "$work/releases.json" | sort -V | tail -n 1)
-[ -n "$tag" ] || { echo "No complete ASTNet release found" >&2; exit 1; }
-
 current=
 if [ -x "$prefix/astnet" ]; then
     current=$("$prefix/astnet" --version)
-    case "$current" in
-        "astnet "*) current=${current#astnet } ;;
-        *) echo "Cannot identify installed ASTNet version" >&2; exit 1 ;;
-    esac
-    if ! printf '%s\n' "$current" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+    if ! printf '%s\n' "$current" | grep -Eq '^astnet [0-9]+\.[0-9]+\.[0-9]+(-dev\+[0-9a-f]{64})?$'; then
         echo "Refusing to replace an unrecognized version" >&2
         exit 1
     fi
-    highest=$(printf '%s\n%s\n' "$current" "${tag#v}" | sort -V | tail -n 1)
-    if [ "$highest" = "$current" ]; then
-        echo "ASTNet $current is up to date (no downgrade)"
-        exit 0
-    fi
+    current=${current#astnet }
+fi
+
+if [ "$channel" = release ]; then
+    case "$current" in
+        *-dev+*) echo "Development build installed; use --dev to update or --stable to switch back"; exit 0 ;;
+    esac
+fi
+
+if [ "$channel" = dev ]; then
+    tag=nightly
+else
+    # Numeric releases include experimental prereleases, but not nightly.
+    download "https://api.github.com/repos/$repo/releases?per_page=100" -o "$work/releases.json"
+    tag=$(jq -r --arg asset "$asset" '
+        .[] | select(.draft == false)
+        | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+        | select(any(.assets[]; .name == $asset and .state == "uploaded"))
+        | select(any(.assets[]; .name == "SHA256SUMS" and .state == "uploaded"))
+        | .tag_name
+    ' "$work/releases.json" | sort -V | tail -n 1)
+    [ -n "$tag" ] || { echo "No complete ASTNet release found" >&2; exit 1; }
+    case "$current" in
+        *-dev+*) ;; # Explicit --stable permits switching from development.
+        ?*)
+            highest=$(printf '%s\n%s\n' "$current" "${tag#v}" | sort -V | tail -n 1)
+            if [ "$highest" = "$current" ]; then
+                echo "ASTNet $current is up to date (no downgrade)"
+                exit 0
+            fi ;;
+    esac
 fi
 
 cd "$work"
 url=https://github.com/$repo/releases/download/$tag
-download "$url/$asset" -o "$asset"
 download "$url/SHA256SUMS" -o SHA256SUMS
+if [ "$channel" = dev ]; then
+    download "$url/BUILD_SHA" -o BUILD_SHA
+    awk '$2 == "BUILD_SHA" || $2 == "*BUILD_SHA" { print $1 "  BUILD_SHA"; n++ } END { if (n != 1) exit 1 }' SHA256SUMS > build.sum
+    sha256sum --check --strict build.sum
+    sha=$(cat BUILD_SHA)
+    printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{64}$'
+    case "$current" in
+        *-dev+"$sha") echo "ASTNet $current is up to date"; exit 0 ;;
+    esac
+fi
+download "$url/$asset" -o "$asset"
 # Verify precisely the selected archive, never arbitrary manifest paths.
 awk -v name="$asset" '$2 == name || $2 == "*" name { print $1 "  " name; n++ } END { if (n != 1) exit 1 }' SHA256SUMS > selected.sum
 sha256sum --check --strict selected.sum
@@ -75,6 +101,13 @@ tar -xOf "$asset" astnet > astnet
 test -s astnet
 stage=$(mktemp "$prefix/.astnet.XXXXXXXX")
 install -m 0755 astnet "$stage"
+version=$("$stage" --version)
+if [ "$channel" = dev ]; then
+    printf '%s\n' "$version" | grep -Eq '^astnet [0-9]+\.[0-9]+\.[0-9]+-dev\+'"${sha}"'
+
+else
+    [ "$version" = "astnet ${tag#v}" ]
+fi
 mv -fT "$stage" "$prefix/astnet"
 stage=
-echo "Installed ASTNet ${tag#v}"
+echo "Installed $version"

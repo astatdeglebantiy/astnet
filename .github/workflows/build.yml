@@ -78,7 +78,11 @@ jobs:
       - run: rustup target add ${{ matrix.target }}
       - if: matrix.packages != ''
         run: sudo apt-get update && sudo apt-get install -y ${{ matrix.packages }}
-      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: |
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            export ASTNET_BUILD_SHA="$GITHUB_SHA"
+          fi
+          cargo build --release --locked --target ${{ matrix.target }}
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
       - run: |
@@ -124,3 +128,38 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ github.token }}
+
+  nightly:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: astnet-nightly-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish development build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "Main advanced; skipping obsolete nightly"
+            exit 0
+          fi
+          cd dist
+          printf '%s\n' "$GITHUB_SHA" > BUILD_SHA
+          sha256sum *.tar.gz BUILD_SHA > SHA256SUMS
+          notes="Development build from main: $GITHUB_SHA. Not a versioned release. The nightly tag is a rolling release label; BUILD_SHA identifies the actual binaries."
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release upload nightly *.tar.gz BUILD_SHA SHA256SUMS --clobber
+            gh release edit nightly --title "ASTNet Nightly" --notes "$notes" --prerelease --latest=false
+          else
+            gh release create nightly *.tar.gz BUILD_SHA SHA256SUMS --target "$GITHUB_SHA" --title "ASTNet Nightly" --notes "$notes" --prerelease --latest=false
+          fi
