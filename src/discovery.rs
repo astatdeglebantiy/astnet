@@ -517,10 +517,7 @@ mod tests {
             next_hops(&states, [3; 32], Some((0, [2; 6])), now),
             vec![(1, [4; 6])]
         );
-        assert_eq!(
-            next_hops(&states, [2; 32], None, now),
-            vec![(1, [4; 6])]
-        );
+        assert_eq!(next_hops(&states, [2; 32], None, now), vec![(1, [4; 6])]);
         assert!(next_hops(&states, [3; 32], None, now + PEER_TTL).is_empty());
     }
 
