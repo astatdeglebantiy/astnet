@@ -528,16 +528,22 @@ pub fn run(
     let mut attempts = 0;
     let mut sequence = 0usize;
     let mut send_after = Instant::now();
-    let mut assembly = file_transfer::Assembly::default();
+    let mut assembly: Option<file_transfer::Assembly> = None;
     let mut file_idle = None;
-    let blocks = if mode == "send-file" {
-        file_transfer::blocks(data.unwrap_or_default())
+    let mut source = if mode == "send-file" {
+        let path = std::str::from_utf8(data.unwrap_or_default()).map_err(io::Error::other)?;
+        Some(file_transfer::Source::open(std::path::Path::new(path))?)
     } else {
-        vec![data.unwrap_or_default().to_vec()]
+        None
     };
+    let block_count = source.as_ref().map_or(1, file_transfer::Source::count);
+    let total_bytes = source.as_ref().map_or(
+        data.unwrap_or_default().len() as u64,
+        file_transfer::Source::size,
+    );
     let mut received: Option<Segment> = None;
     let mut receive_until = None;
-    let mut seen_segments = Vec::with_capacity(256);
+    let mut seen_segments = Vec::with_capacity(512);
     loop {
         if mode == "discover" && Instant::now() >= deadline {
             break;
@@ -577,22 +583,29 @@ pub fn run(
             }
             if let Some((mut segment, mac)) = states[index].segment.take() {
                 let stamp = (segment.source, segment.attempt, segment.kind);
-                if seen_segments.len() < 256 && !seen_segments.iter().any(|(id, _)| *id == stamp) {
-                    seen_segments.push((stamp, Instant::now() + Duration::from_secs(60)));
+                if seen_segments.len() < 512 && !seen_segments.iter().any(|(id, _)| *id == stamp) {
+                    seen_segments.push((stamp, Instant::now() + Duration::from_secs(10)));
                     if segment.destination == *key.pk {
                         if mode == "receive-file" && segment.kind == transport::DATA {
-                            if !assembly.accept(&segment) {
-                                continue;
+                            if let Some(file) = &mut assembly {
+                                if !file.accept(&segment)? {
+                                    continue;
+                                }
+                            } else {
+                                let path = std::str::from_utf8(data.unwrap_or_default())
+                                    .map_err(io::Error::other)?;
+                                assembly = file_transfer::Assembly::begin(
+                                    std::path::Path::new(path),
+                                    &segment,
+                                )?;
                             }
-                            if assembly.complete() {
+                            let Some(file) = &assembly else {
+                                continue;
+                            };
+                            if file.complete() {
                                 if receive_until.is_none() {
-                                    let path = std::str::from_utf8(data.unwrap_or_default())
-                                        .map_err(io::Error::other)?;
-                                    file_transfer::publish(
-                                        std::path::Path::new(path),
-                                        assembly.bytes(),
-                                    )?;
-                                    println!("Received file: {} bytes", assembly.bytes().len());
+                                    file.publish()?;
+                                    println!("Received file: {} bytes", file.size());
                                     receive_until = Some(Instant::now() + Duration::from_secs(12));
                                     file_idle = None;
                                 }
@@ -647,7 +660,7 @@ pub fn run(
                                 .is_some_and(|s| segment.acknowledges(s))
                         {
                             sequence += 1;
-                            if sequence < blocks.len() {
+                            if sequence < block_count {
                                 attempts = 0;
                                 transport_sent = None;
                                 send_after = Instant::now() + Duration::from_millis(120);
@@ -655,7 +668,7 @@ pub fn run(
                             }
                             println!(
                                 "Delivered {} bytes (authenticated ACK)",
-                                data.unwrap_or_default().len()
+                                total_bytes
                             );
                             return Ok(());
                         }
@@ -838,6 +851,19 @@ pub fn run(
                     ));
                 }
                 if !hops.is_empty() {
+                    let payload = if let Some(previous) = &sent_segment {
+                        if previous.sequence == sequence as u32 {
+                            previous.data.clone()
+                        } else if let Some(file) = &mut source {
+                            file.block(sequence)?
+                        } else {
+                            data.unwrap_or_default().to_vec()
+                        }
+                    } else if let Some(file) = &mut source {
+                        file.block(sequence)?
+                    } else {
+                        data.unwrap_or_default().to_vec()
+                    };
                     let segment = Segment::new(
                         key,
                         target,
@@ -848,7 +874,7 @@ pub fn run(
                         identity::random()?,
                         sequence as u32,
                         transport::DATA,
-                        &blocks[sequence],
+                        &payload,
                     )
                     .ok_or_else(|| io::Error::other("invalid DATA"))?;
                     for (out, next) in hops {

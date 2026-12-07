@@ -172,10 +172,10 @@ cat "$keys/data.log"
 grep -F "Delivered 5 bytes (authenticated ACK)" "$keys/data.log"
 test "$(grep -cF "Received DATA: 68656c6c6f" "$keys/dst.log")" -eq 1
 stop dst
-dd if=/dev/urandom of="$keys/input.bin" bs=1024 count=5 status=none
+dd if=/dev/urandom of="$keys/input.bin" bs=1024 count=48 status=none
 sudo ip netns exec ast-route-dst "$bin" receive-file d0 "$keys/output.bin" "$keys/dst" > "$keys/file-recv.log" 2>&1 &
 sleep 5
 sudo ip netns exec ast-route-src timeout 45 "$bin" send-file s0 "$(cat "$keys/dst.id")" "$keys/input.bin" "$keys/src" | tee "$keys/file-send.log"
-grep -F "Delivered 5120 bytes (authenticated ACK)" "$keys/file-send.log"
+grep -F "Delivered 49152 bytes (authenticated ACK)" "$keys/file-send.log"
 sudo cmp "$keys/input.bin" "$keys/output.bin"
 echo "Isolated routing checks passed"

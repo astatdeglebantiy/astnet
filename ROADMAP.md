@@ -76,7 +76,8 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Single-block text send and hex receive diagnostics (CI passed; direct physical transfer verified by owner)
 - [x] Stop-and-wait single-block delivery with fresh attempt IDs and bounded retries (CI passed)
 - [x] Single-block receiver deduplication during ACK grace period (CI passed)
-- [x] Ordered multi-block reassembly and atomic file publication (CI pending)
+- [x] Ordered multi-block reassembly and atomic file publication (CI passed; physical SHA-256 match reported by owner)
+- [x] Disk-streamed transfers up to 64 MiB (CI pending)
 - [ ] Resume interrupted transfers and enforce storage limits
 - [ ] Isolated loss/reordering and physical transfer tests
 

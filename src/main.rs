@@ -135,20 +135,13 @@ fn main() -> ExitCode {
             Some(_),
         ] => {
             let result = network::parse_id(target).and_then(|id| {
-                let file;
-                let bytes = if *mode == "send-file" {
-                    file = file_transfer::read(Path::new(data))?;
-                    file.as_slice()
-                } else {
-                    data.as_bytes()
-                };
-                run(
+                 run(
                     mode,
                     interface,
                     args.get(4).copied().flatten(),
                     Some(id),
                     None,
-                    Some(bytes),
+                    Some(data.as_bytes()),
                 )
             });
             if let Err(e) = result {
