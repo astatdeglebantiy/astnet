@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.5 — Information
+
+- Canonical ASTOBJ01 immutable objects signed with Ed25519 and addressed by SHA-512 of their complete encoding.
+- Publisher-scoped series, explicit versions and signed predecessor links.
+- Private local content-addressed storage with verified reads/imports, deduplication, atomic publication and bounded quotas (4096 objects, 64 MiB encoded bytes; 64 KiB payload per object).
+- Offline CLI: publish, revise, import, export, read, inspect, list, history, verify and conflicts.
+- Distinguish complete verified histories from incomplete histories and invalid links; preserve competing signed publications without automatically selecting a winner.
+- CI covers malformed objects, signature tampering, version links, persistence, quota boundaries, rejected-write recovery and offline CLI round trips.
+- Hardware validation reported by the project owner: publication, revision, import/export, read, missing-predecessor detection, completion after import and conflict detection.
+- No new dependencies or transport wire changes.
+
+Experimental prerelease. Local quotas are fixed; automatic network replication, global naming, publisher trust policy and conflict resolution are future work. Valid signatures do not imply truth, confidentiality or authorization. Filesystem crash/power-loss behavior has not been physically validated.
+
 ## 0.0.4 — Transport
 
 - Signed DATA/ACK envelopes, bounded retries and relay reverse paths.

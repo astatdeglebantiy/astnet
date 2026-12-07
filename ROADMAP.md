@@ -97,8 +97,17 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Local publish, revise, inspect, import, export and read commands (CI passed; physical offline publish/revise/export/import/read reported by owner)
 - [x] Verify predecessor chains, report missing predecessors and detect same-version conflicts; bounded inventory (CI passed; owner verified complete/incomplete history and conflict detection on hardware)
 - [x] Physical history and conflict verification
-- [x] Quota boundary and rejected-write recovery tests (implemented; CI pending)
-- [ ] Offline hardware validation and numbered release
+- [x] Quota boundary and rejected-write recovery tests (CI passed)
+- [x] Offline local object operations validated on hardware by project owner (no network required; physical link disconnection not independently verified)
+- [ ] Publish v0.0.5 and verify release assets
+
+## Replication (0.0.6)
+
+- [ ] Specify explicit opt-in inventory and missing-object exchange with bounded batches and authenticated peers
+- [ ] Implement canonical inventory/request codec and tests
+- [ ] Integrate verified object exchange with native reliable transport, without invoking subprocesses
+- [ ] Reconcile missing objects and predecessors; preserve forks, enforce quotas and avoid redundant transfers
+- [ ] Validate interrupted exchange, offline reads and multi-device replication
 
 ## Release tooling
 

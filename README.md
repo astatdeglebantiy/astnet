@@ -92,7 +92,8 @@ Stop running nodes before switching versions. The updater does not restart proce
 - **0.0.2 — Discovery & Identity:** persistent Ed25519 identities, authenticated discovery, automatic neighbor tracking; CI and physical discovery/loss tests passed.
 - **0.0.3 — Network:** multi-interface discovery, signed echo, and bounded on-demand relay routing; physical direct and single-relay automatic ping verified.
 - **0.0.4 — Transport:** signed text and file delivery, adaptive pacing, sliding window, first-hop scheduling and persistent resume; physical SHA-512 verification after process restart reported by project owner.
-- Replicated information and services are future milestones.
+- **0.0.5 — Information:** immutable signed objects, local content-addressed storage, version history and conflict detection; verified local publication and import on hardware.
+- Automatic replication and services are future milestones.
 
 The neighbor table is limited to 128 entries; peers expire after 20 seconds without a verified handshake. This is experimental software, not a production network or a replacement for the Internet yet. Authentication does not establish trust or encryption.
 
@@ -151,6 +152,35 @@ sudo astnet send-file wlan0 <destination-id> input.bin
 Both commands accept comma-separated interfaces. Files must be regular files up to 64 MiB. Do not modify the source during transfer. On interruption, restart the same commands with the same source content, identities and destination filename. The receiver retains a private checkpoint directory named received.bin.astnet-part; do not remove it while a transfer is active. A verified contiguous checkpoint is reused, with at most approximately 64 KiB of recent progress needing retransmission under normal interruption. The full SHA-512 is checked before non-overwriting publication. The final file is owned by the receiver process user with mode 0600; use sudo sha512sum if receiving as root.
 
 Text diagnostics use astnet receive and astnet send with a UTF-8 message up to 1024 bytes. Neither text nor file delivery is encrypted or access-controlled beyond authenticated identities. Run only on trusted, controlled networks and explicitly select the output path. Persistent checkpoint recovery after actual power loss and independent physical link aggregation are not yet verified.
+
+### Local information (0.0.5)
+
+Create a separate publisher identity and publish a file without opening a network socket:
+
+```sh
+mkdir -p astnet-information
+cd astnet-information
+astnet identity init publisher.key
+printf 'Hello, ASTNet!\n' > message.txt
+astnet object store publish message.txt publisher.key
+```
+
+The command prints a 128-character Object ID. Substitute it for OBJECT_ID in the following commands:
+
+```sh
+astnet object store list
+astnet object store inspect OBJECT_ID
+astnet object store verify OBJECT_ID
+astnet object store export OBJECT_ID message.astobj
+astnet object replica import message.astobj
+astnet object replica read OBJECT_ID restored.txt
+```
+
+Create a successor with `astnet object store revise OBJECT_ID new-message.txt publisher.key`. Inspect its history with `history NEW_ID` and competing versions with `conflicts NEW_ID`. An incomplete history identifies a missing predecessor; importing that predecessor can complete verification. A valid signature establishes key authorship, not factual truth or global uniqueness. The private key is never needed for import, export or reading.
+
+The caller-owned store directory is created with mode 0700. Its current limits are 64 KiB per payload, 4096 objects and 64 MiB of encoded object bytes per store. Outputs are mode 0600 and never overwritten. Keep publisher keys private, back up the store, and use a trusted local filesystem supporting hard links and advisory locks. The CLI works offline with an explicit user-owned key, without sudo. Import/export is manual; automatic replication is not yet implemented.
+
+See [AST-0401](docs/standards/AST-0401.md) for the canonical format and local storage rules.
 
 ## Identity and diagnostics
 
