@@ -735,8 +735,7 @@ pub fn run(
                                     continue;
                                 }
                                 sequence = next;
-                                acknowledged_bytes =
-                                    ((next - 1) as u64 * 1024).min(total_bytes);
+                                acknowledged_bytes = ((next - 1) as u64 * 1024).min(total_bytes);
                                 if next > 1 {
                                     eprintln!("Resuming at {acknowledged_bytes} bytes");
                                 }
@@ -823,12 +822,7 @@ pub fn run(
                             if (out, next) != (index, mac)
                                 && states[out].peers.iter().any(|peer| peer.mac == next)
                             {
-                                transmit_segment(
-                                    &mut states[out],
-                                    &links[out],
-                                    next,
-                                    &segment,
-                                )?;
+                                transmit_segment(&mut states[out], &links[out], next, &segment)?;
                             }
                         }
                     }
