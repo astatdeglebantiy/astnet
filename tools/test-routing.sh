@@ -5,6 +5,14 @@ bin=$(realpath "${1:-target/debug/astnet}")
 keys=$(mktemp -d)
 nodes=(src r1 r2 r3 dst)
 cleanup() {
+    local status=$?
+    if [ "$status" -ne 0 ]; then
+        for log in "$keys/"*.log; do
+            [ -f "$log" ] || continue
+            echo "--- $log ---"
+            cat "$log"
+        done
+    fi
     for n in "${nodes[@]}"; do
         sudo ip netns pids "ast-route-$n" 2>/dev/null | xargs -r sudo kill 2>/dev/null || true
         sudo ip netns del "ast-route-$n" 2>/dev/null || true
@@ -137,19 +145,27 @@ ping_dst | tee "$keys/recovered.log"
 grep -F "Reply from $(cat "$keys/dst.id")" "$keys/recovered.log"
 stop dst
 start dst receive d0
-sleep 5
+for attempt in {1..15}; do
+    if seen dst r2; then
+        break
+    fi
+    sleep 1
+done
+seen dst r2
 # Drop outgoing ACK frames only, then restore delivery after the first timeout.
 sudo ip netns exec ast-route-dst tc qdisc add dev d0 clsact
-sudo ip netns exec ast-route-dst tc filter add dev d0 egress protocol 0x88b5 u32 match u8 0x07 0xff at 1 action drop
+sudo ip netns exec ast-route-dst tc filter add dev d0 egress protocol 0x88b5 basic match \
+    'cmp(u8 at 15 layer link eq 7)' action drop
 sudo ip netns exec ast-route-src timeout 25 "$bin" send s0 "$(cat "$keys/dst.id")" hello "$keys/src" > "$keys/data.log" 2>&1 &
 sender=$!
 for attempt in {1..20}; do
-    if grep -qF "Retry DATA" "$keys/data.log"; then
+    if grep -qF "Retry DATA" "$keys/data.log" 2>/dev/null; then
         break
     fi
     sleep 1
 done
 grep -F "Retry DATA" "$keys/data.log"
+sudo ip netns exec ast-route-dst tc -s filter show dev d0 egress
 sudo ip netns exec ast-route-dst tc qdisc del dev d0 clsact
 wait "$sender"
 cat "$keys/data.log"
