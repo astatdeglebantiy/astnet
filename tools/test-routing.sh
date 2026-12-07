@@ -17,7 +17,7 @@ cleanup() {
         sudo ip netns pids "ast-route-$n" 2>/dev/null | xargs -r sudo kill 2>/dev/null || true
         sudo ip netns del "ast-route-$n" 2>/dev/null || true
     done
-    rm -rf "$keys"
+    sudo rm -rf -- "$keys"
 }
 trap cleanup EXIT
 
