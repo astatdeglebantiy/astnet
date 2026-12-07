@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.4 — Transport
+
+- Signed DATA/ACK envelopes, bounded retries and relay reverse paths.
+- Text diagnostics and disk-streamed files up to 64 MiB with an eight-block selective ACK window and out-of-order assembly.
+- Adaptive first-hop RTT, load and loss scoring, paced transmission, retransmission deadlines and grouped backoff.
+- Persistent 64 KiB checkpoint intervals, signed resume negotiation and SHA-512 verification before atomic non-overwriting file publication.
+- Multiple interface support for file transfer, bounded replay state and private checkpoint directories.
+- Physical 1 MiB delivery in 13.32 seconds without retries; interrupted transfer resumed at 787456 bytes, remaining 261120 bytes delivered in 5.11 seconds, SHA-512 matched (project owner report).
+- Rust MSRV raised to 1.89; no new external dependencies.
+
+Experimental prerelease. ASTFILE2 and its manifest ACK require upgrading all endpoints and relays. Authentication is not encryption or authorization. Checkpoints require a local filesystem supporting hard links, file locks and sync. Actual power-loss recovery, independent physical bandwidth aggregation, proactive adaptive redundancy and sustained weak-device benchmarks remain unverified or future work. The final output is private to the receiving process user. Release checksums are not independently signed.
+
 ## 0.0.3 — Network
 
 - One node identity across up to eight Ethernet-compatible interfaces.

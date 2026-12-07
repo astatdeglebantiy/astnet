@@ -91,7 +91,8 @@ Stop running nodes before switching versions. The updater does not restart proce
 - **0.0.1 — First Contact:** Ethernet discovery, physically tested over DIR-300 B5 (Ethernet ↔ Wi-Fi).
 - **0.0.2 — Discovery & Identity:** persistent Ed25519 identities, authenticated discovery, automatic neighbor tracking; CI and physical discovery/loss tests passed.
 - **0.0.3 — Network:** multi-interface discovery, signed echo, and bounded on-demand relay routing; physical direct and single-relay automatic ping verified.
-- Reliable transport, replicated information and services are future milestones.
+- **0.0.4 — Transport:** signed text and file delivery, adaptive pacing, sliding window, first-hop scheduling and persistent resume; physical SHA-512 verification after process restart reported by project owner.
+- Replicated information and services are future milestones.
 
 The neighbor table is limited to 128 entries; peers expire after 20 seconds without a verified handshake. This is experimental software, not a production network or a replacement for the Internet yet. Authentication does not establish trust or encryption.
 
@@ -131,6 +132,26 @@ sudo astnet ping wlan0 <destination-id> --via <relay-id>
 
 Relay nodes must have authenticated their adjacent next hops. The optional --via selects the first hop. Without it, ping prefers a direct neighbor, then tries up to eight authenticated next hops after a ten-second discovery window. Relay nodes can forward requests through further relays; signed replies follow temporary reverse paths. This is bounded best-effort discovery, not a persistent routing table.
 
+### Reliable file delivery (0.0.4)
+
+Upgrade all participating endpoints and relays to 0.0.4 before using file transfers. File manifests and their ACKs are incompatible with older development builds.
+
+On the receiver:
+
+```sh
+sudo astnet receive-file eth0 received.bin
+```
+
+On the sender:
+
+```sh
+sudo astnet send-file wlan0 <destination-id> input.bin
+```
+
+Both commands accept comma-separated interfaces. Files must be regular files up to 64 MiB. Do not modify the source during transfer. On interruption, restart the same commands with the same source content, identities and destination filename. The receiver retains a private checkpoint directory named received.bin.astnet-part; do not remove it while a transfer is active. A verified contiguous checkpoint is reused, with at most approximately 64 KiB of recent progress needing retransmission under normal interruption. The full SHA-512 is checked before non-overwriting publication. The final file is owned by the receiver process user with mode 0600; use sudo sha512sum if receiving as root.
+
+Text diagnostics use astnet receive and astnet send with a UTF-8 message up to 1024 bytes. Neither text nor file delivery is encrypted or access-controlled beyond authenticated identities. Run only on trusted, controlled networks and explicitly select the output path. Persistent checkpoint recovery after actual power loss and independent physical link aggregation are not yet verified.
+
 ## Identity and diagnostics
 
 Node keys are stored in /var/lib/astnet/identity.key. Back up the private key securely; never share it or copy it to another node. To display the public Node ID:
@@ -146,6 +167,8 @@ sudo tcpdump -eni eth0 ether proto 0x88b5
 ```
 
 ## Build from source
+
+Rust 1.89 or newer is required.
 
 ```sh
 cargo build --release --locked

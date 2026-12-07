@@ -48,3 +48,7 @@ The timer is opt-in. Offline failures leave the installed executable unchanged; 
 ## Security and limitations
 
 SHA-256 checks corruption and consistency with the published manifest, but a compromised release publisher could replace both the archive and checksum. Independent signed manifests and rollback/recovery policy remain future work. Only install this root-run updater if you trust the project repository and release pipeline. The updater does not update itself automatically. The architecture must remain usable without this tool.
+
+## Transport 0.0.4 compatibility
+
+Stop and upgrade every participating node before sending ASTFILE2 files. The file manifest and resume ACK are incompatible with older development versions. Preserve identities and checkpoint directories when upgrading within a compatible version. Output files are not overwritten. Once the numbered v0.0.4 assets are published, use sudo astnet-update --stable to switch from nightly to the numbered prerelease.

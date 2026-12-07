@@ -83,10 +83,12 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Adaptive sliding window up to eight blocks, individual ACKs and out-of-order disk assembly (CI passed; physical 1 MiB in 24.51 s, SHA-256 match reported by owner)
 - [x] In-flight-aware first-hop scheduling and adaptive pacing (CI passed; physical 1 MiB delivered in 26.49 s, two retries reported by owner)
 - [x] Per-hop RTT variation and adaptive retransmission timeout, grouped congestion backoff (CI passed; physical 1 MiB in 13.20 s reported by owner)
-- [ ] Verify independent-link aggregation and adaptive redundancy
-- [x] Persistent checkpoint and signed resume offset, full SHA-512 verification (CI pending)
-- [ ] Verify interrupted transfer and checkpoint recovery
-- [ ] Isolated loss/reordering and physical transfer tests
+- [ ] Verify independent-link aggregation and proactive adaptive redundancy (post-release follow-up)
+- [x] Persistent checkpoint and signed resume offset, full SHA-512 verification (CI passed)
+- [x] Verify interrupted transfer and checkpoint recovery (both processes restarted; resumed at 787456 bytes; SHA-512 match reported by owner)
+- [x] Isolated ACK-loss retry, out-of-order assembly unit test, unequal-delay multi-interface transfer and physical file transfer
+- [ ] End-to-end automated restart test, actual power-loss recovery and physical link failure during transfer
+- [ ] Publish v0.0.4 and verify release assets
 
 ## Release tooling
 
