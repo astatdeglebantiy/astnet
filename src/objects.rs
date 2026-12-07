@@ -20,8 +20,8 @@ fn parse_id(value: &str) -> io::Result<ObjectId> {
     }
     let mut id = [0; 64];
     for (index, byte) in id.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16)
-            .map_err(io::Error::other)?;
+        *byte =
+            u8::from_str_radix(&value[index * 2..index * 2 + 2], 16).map_err(io::Error::other)?;
     }
     Ok(id)
 }
