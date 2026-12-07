@@ -883,9 +883,9 @@ pub fn run(
             let Some(target) = target else {
                 return Err(io::Error::other("missing destination"));
             };
-            let retry = flights.iter().position(|flight| {
-                !flight.acknowledged && now.duration_since(flight.sent) >= TTL
-            });
+            let retry = flights
+                .iter()
+                .position(|flight| !flight.acknowledged && now.duration_since(flight.sent) >= TTL);
             let (number, attempts, payload) = if let Some(i) = retry {
                 let flight = &flights[i];
                 if flight.attempts >= 3 {
