@@ -55,7 +55,12 @@ impl Paths {
         entry.penalty = (entry.penalty + 500_000).min(3_000_000);
     }
 
-    pub fn choose(&mut self, candidates: &[(Hop, bool)], sequence: usize, explore: bool) -> Option<Hop> {
+    pub fn choose(
+        &mut self,
+        candidates: &[(Hop, bool)],
+        sequence: usize,
+        explore: bool,
+    ) -> Option<Hop> {
         if candidates.is_empty() {
             return None;
         }

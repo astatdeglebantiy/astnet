@@ -918,11 +918,7 @@ pub fn run(
                         &payload,
                     )
                     .ok_or_else(|| io::Error::other("invalid DATA"))?;
-                    selected_hop = if hops.len() == 1 {
-                        Some(hops[0])
-                    } else {
-                        None
-                    };
+                    selected_hop = if hops.len() == 1 { Some(hops[0]) } else { None };
                     if selected_hop != selected_at {
                         if let Some((out, next)) = selected_hop {
                             eprintln!("Transport path: {} via {:02x?}", links[out].name, next);
