@@ -662,7 +662,7 @@ pub fn run(
                                     &segment,
                                 )?;
                             }
-                            let Some(file) = &assembly else {
+                            let Some(file) = &mut assembly else {
                                 continue;
                             };
                             if file.complete() {
@@ -675,6 +675,8 @@ pub fn run(
                             } else {
                                 file_idle = Some(Instant::now() + Duration::from_secs(15));
                             }
+                            let resume = file.resume_sequence().to_be_bytes();
+                            let payload: &[u8] = if segment.sequence == 0 { &resume } else { b"" };
                             let ack = Segment::new(
                                 key,
                                 segment.source,
@@ -682,7 +684,7 @@ pub fn run(
                                 segment.attempt,
                                 segment.sequence,
                                 transport::ACK,
-                                b"",
+                                payload,
                             )
                             .ok_or_else(|| io::Error::other("invalid ACK"))?;
                             transmit_segment(&mut states[index], link, mac, &ack)?;
@@ -692,6 +694,7 @@ pub fn run(
                             && segment.kind == transport::DATA
                             && segment.sequence == 0
                             && !segment.data.starts_with(b"ASTFILE1")
+                            && !segment.data.starts_with(b"ASTFILE2")
                         {
                             if let Some(first) = &received {
                                 if !segment.same_block(first) {
@@ -721,6 +724,22 @@ pub fn run(
                             if let Some(flight) = flights.iter_mut().find(|flight| {
                                 !flight.acknowledged && segment.acknowledges(&flight.segment)
                             }) {
+                                if mode == "send-file" && flight.segment.sequence == 0 {
+                                    let Ok(offset) = <[u8; 4]>::try_from(segment.data.as_slice()) else {
+                                        continue;
+                                    };
+                                    let next = u32::from_be_bytes(offset) as usize;
+                                    if next == 0 || next > block_count {
+                                        continue;
+                                    }
+                                    sequence = next;
+                                    acknowledged_bytes = ((next - 1) as u64 * 1024).min(total_bytes);
+                                    if next > 1 {
+                                        eprintln!("Resuming at {acknowledged_bytes} bytes");
+                                    }
+                                } else if !segment.data.is_empty() {
+                                    continue;
+                                }
                                 if flight.hop == Some((index, mac)) {
                                     paths.success(
                                         (index, mac),

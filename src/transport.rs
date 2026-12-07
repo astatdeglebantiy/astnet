@@ -67,7 +67,7 @@ impl Segment {
             && self.limit <= MAX_HOPS
             && match self.kind {
                 DATA => !self.data.is_empty() && self.data.len() <= MAX_DATA,
-                ACK => self.data.is_empty(),
+                ACK => self.data.is_empty() || (self.sequence == 0 && self.data.len() == 4),
                 _ => false,
             }
     }

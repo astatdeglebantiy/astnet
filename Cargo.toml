@@ -2,7 +2,7 @@
 name = "astnet"
 version = "0.0.4"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 license = "MPL-2.0"
 description = "Autonomous network infrastructure"
 repository = "https://github.com/astatdeglebantiy/astnet"

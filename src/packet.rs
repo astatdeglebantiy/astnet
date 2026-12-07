@@ -29,7 +29,7 @@ fn valid_len(kind: u8, len: usize) -> bool {
         transport::DATA => {
             (transport::HEADER + 1..=transport::HEADER + transport::MAX_DATA).contains(&len)
         }
-        transport::ACK => len == transport::HEADER,
+        transport::ACK => len == transport::HEADER || len == transport::HEADER + 4,
         _ => payload_len(kind) == Some(len),
     }
 }
