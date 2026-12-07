@@ -576,6 +576,7 @@ pub fn run(
     let mut flights: Vec<Flight> = Vec::with_capacity(WINDOW);
     let mut paths = crate::path_quality::Paths::default();
     let mut acknowledged_bytes = 0u64;
+    let mut resumed_bytes = 0u64;
     let mut retries = 0u64;
     let mut path_changes = 0u64;
     let mut selected_at = None;
@@ -736,6 +737,9 @@ pub fn run(
                                 }
                                 sequence = next;
                                 acknowledged_bytes = ((next - 1) as u64 * 1024).min(total_bytes);
+                                resumed_bytes = acknowledged_bytes;
+                                last_bytes = resumed_bytes;
+                                last_progress = Instant::now();
                                 if next > 1 {
                                     eprintln!("Resuming at {acknowledged_bytes} bytes");
                                 }
@@ -777,9 +781,11 @@ pub fn run(
                                 if mode == "send-file" {
                                     paths.report();
                                     let elapsed = started.elapsed().as_secs_f64();
-                                    let rate = total_bytes as f64 / elapsed.max(0.001) / 1024.0;
+                                    let rate = (total_bytes - resumed_bytes) as f64
+                                        / elapsed.max(0.001)
+                                        / 1024.0;
                                     eprintln!(
-                                        "Transfer: {elapsed:.2}s | {rate:.1} KiB/s | retries {retries} | path changes {path_changes}"
+                                        "Transfer: {elapsed:.2}s | {rate:.1} KiB/s | resumed {resumed_bytes} bytes | retries {retries} | path changes {path_changes}"
                                     );
                                 }
                                 println!("Delivered {} bytes (authenticated ACK)", total_bytes);
