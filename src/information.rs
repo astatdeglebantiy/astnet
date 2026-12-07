@@ -98,7 +98,7 @@ impl Object {
 
     pub fn id(&self) -> ObjectId {
         let mut hash = Hash::new();
-        hash.update(&self.encode());
+        hash.update(self.encode());
         hash.finalize()
     }
 
