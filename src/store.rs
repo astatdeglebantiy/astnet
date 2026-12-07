@@ -44,6 +44,10 @@ fn valid_name(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+fn fits(count: usize, used: u64, incoming: u64) -> bool {
+    count < MAX_OBJECTS && used.checked_add(incoming).is_some_and(|n| n <= MAX_BYTES)
+}
+
 fn read_object(path: &Path) -> io::Result<Object> {
     let file = OpenOptions::new()
         .read(true)
@@ -203,8 +207,8 @@ impl Store {
             }
         }
         let bytes = object.encode();
-        if used.saturating_add(bytes.len() as u64) > MAX_BYTES {
-            return Err(io::Error::other("object store byte quota exceeded"));
+        if !fits(count, used, bytes.len() as u64) {
+            return Err(io::Error::other("object store quota exceeded"));
         }
         let mut file = OpenOptions::new()
             .write(true)
@@ -228,6 +232,14 @@ impl Store {
 mod tests {
     use super::*;
     use ed25519_compact::{KeyPair, Seed};
+
+    #[test]
+    fn quota_boundaries() {
+        assert!(fits(MAX_OBJECTS - 1, MAX_BYTES - 1, 1));
+        assert!(!fits(MAX_OBJECTS, 0, 1));
+        assert!(!fits(0, MAX_BYTES, 1));
+        assert!(!fits(0, u64::MAX, 1));
+    }
 
     #[test]
     fn persistent_deduplicated_verified_objects() {
@@ -271,6 +283,18 @@ mod tests {
             replica.history(&invalid.id()).unwrap().status,
             ChainStatus::Invalid
         );
+        // A sparse fixture consumes the logical byte quota without expensive writes.
+        let fixture = path.join("0".repeat(128));
+        let file = File::create(&fixture).unwrap();
+        file.set_len(MAX_BYTES).unwrap();
+        let fresh = Object::new(&key, [9; 16], 1, [0; 64], b"new").unwrap();
+        assert!(store.put(&fresh).is_err());
+        assert_eq!(store.put(&first).unwrap(), id);
+        assert!(!path.join(name(&fresh.id())).exists());
+        assert!(!path.join(".pending").exists());
+        fs::remove_file(fixture).unwrap();
+        // The failed write must not leave the lock held.
+        assert_eq!(store.put(&fresh).unwrap(), fresh.id());
         let mut bad = first.encode();
         bad[HEADER - 1] ^= 1;
         assert!(store.import(&bad).is_err());

@@ -88,15 +88,16 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Verify interrupted transfer and checkpoint recovery (both processes restarted; resumed at 787456 bytes; SHA-512 match reported by owner)
 - [x] Isolated ACK-loss retry, out-of-order assembly unit test, unequal-delay multi-interface transfer and physical file transfer
 - [ ] End-to-end automated restart test, actual power-loss recovery and physical link failure during transfer
-- [ ] Publish v0.0.4 and verify release assets
+- [x] Publish v0.0.4 and verify release assets (all three architectures and SHA256SUMS available)
 
 ## Information (0.0.5)
 
 - [x] Define canonical signed immutable objects and version links ([AST-0401](docs/standards/AST-0401.md)); codec and unit tests implemented, CI passed
 - [x] Bounded content-addressed persistent object storage with atomic deduplication (CI passed)
 - [x] Local publish, revise, inspect, import, export and read commands (CI passed; physical offline publish/revise/export/import/read reported by owner)
-- [x] Verify predecessor chains, report missing predecessors and detect same-version conflicts; bounded inventory (implemented; CI pending)
-- [ ] Physical history/conflict verification and quota boundary tests
+- [x] Verify predecessor chains, report missing predecessors and detect same-version conflicts; bounded inventory (CI passed; owner verified complete/incomplete history and conflict detection on hardware)
+- [x] Physical history and conflict verification
+- [x] Quota boundary and rejected-write recovery tests (implemented; CI pending)
 - [ ] Offline hardware validation and numbered release
 
 ## Release tooling
