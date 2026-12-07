@@ -53,6 +53,24 @@ impl Source {
     }
 }
 
+pub fn check_output(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("output already exists: {}", path.display()),
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
+            let parent = parent.unwrap_or_else(|| Path::new("."));
+            if !fs::metadata(parent)?.is_dir() {
+                return Err(io::Error::other("output parent is not a directory"));
+            }
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub struct Assembly {
     manifest: Segment,
     file: fs::File,
@@ -79,6 +97,7 @@ impl Assembly {
         let Some(manifest) = Segment::decode(DATA, &segment.encode()) else {
             return Ok(None);
         };
+        check_output(path)?;
         let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
         let parent = parent.unwrap_or_else(|| Path::new("."));
         let nonce = crate::identity::hex(&crate::identity::random::<16>()?);
@@ -193,6 +212,10 @@ mod tests {
         assembly.publish().unwrap();
         assert_eq!(fs::read(&output).unwrap(), data);
         assert!(assembly.publish().is_err());
+        assert_eq!(
+            check_output(&output).unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
         drop(assembly);
         fs::remove_file(path).unwrap();
         fs::remove_file(output).unwrap();

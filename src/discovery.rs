@@ -560,6 +560,10 @@ pub fn run(
             "cannot ping local Node ID",
         ));
     }
+    if mode == "receive-file" {
+        let path = std::str::from_utf8(data.unwrap_or_default()).map_err(io::Error::other)?;
+        file_transfer::check_output(std::path::Path::new(path))?;
+    }
     let mut states: Vec<_> = links.iter().map(|_| State::new()).collect();
     let deadline = Instant::now() + TTL;
     let discovery_deadline = Instant::now() + Duration::from_secs(10);
