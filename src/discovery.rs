@@ -541,6 +541,7 @@ fn transmit_segment(
 struct Flight {
     segment: Segment,
     sent: Instant,
+    timeout: Duration,
     hop: Option<crate::path_quality::Hop>,
     attempts: usize,
     acknowledged: bool,
@@ -586,6 +587,8 @@ pub fn run(
     let mut successes = 0usize;
     let mut pace_ms = 20u64;
     let mut pace_acks = 0usize;
+    let mut recovery_until = started;
+    let mut last_loss = None;
     let mut transfer = None;
     let mut send_after = Instant::now();
     let mut assembly: Option<file_transfer::Assembly> = None;
@@ -729,15 +732,20 @@ pub fn run(
                                 if mode == "send" || flight.segment.sequence != 0 {
                                     acknowledged_bytes += flight.segment.data.len() as u64;
                                 }
-                                successes += 1;
-                                if mode == "send-file" && flight.attempts == 1 {
+                                if Instant::now() >= recovery_until {
+                                    successes += 1;
+                                }
+                                if mode == "send-file"
+                                    && flight.attempts == 1
+                                    && Instant::now() >= recovery_until
+                                {
                                     pace_acks += 1;
                                     if pace_acks >= 32 {
                                         pace_ms = pace_ms.saturating_sub(1).max(8);
                                         pace_acks = 0;
                                     }
                                 }
-                                if successes >= window {
+                                if successes >= window && Instant::now() >= recovery_until {
                                     window = (window + 1).min(WINDOW);
                                     successes = 0;
                                 }
@@ -927,9 +935,14 @@ pub fn run(
             let Some(target) = target else {
                 return Err(io::Error::other("missing destination"));
             };
-            let retry = flights
-                .iter()
-                .position(|flight| !flight.acknowledged && now.duration_since(flight.sent) >= TTL);
+            let retry = flights.iter().position(|flight| {
+                let timeout = if sequence == block_count {
+                    TTL
+                } else {
+                    flight.timeout
+                };
+                !flight.acknowledged && now.duration_since(flight.sent) >= timeout
+            });
             let (number, attempts, payload) = if let Some(i) = retry {
                 let flight = &flights[i];
                 if flight.attempts >= 3 {
@@ -938,10 +951,14 @@ pub fn run(
                 if let Some(hop) = flight.hop {
                     paths.failure(hop);
                 }
-                window = (window / 2).max(1);
-                pace_ms = (pace_ms * 2).min(120);
+                if last_loss.is_none_or(|at| now.duration_since(at) >= Duration::from_secs(1)) {
+                    window = (window / 2).max(1);
+                    pace_ms = (pace_ms * 2).min(120);
+                    successes = 0;
+                    last_loss = Some(now);
+                }
                 pace_acks = 0;
-                successes = 0;
+                recovery_until = now + Duration::from_secs(1);
                 retries += 1;
                 println!("Retry DATA (attempt {})", flight.attempts + 1);
                 (
@@ -1030,9 +1047,15 @@ pub fn run(
             for (out, next) in hops {
                 transmit_segment(&mut states[out], &links[out], next, &segment)?;
             }
+            let timeout = if mode == "send-file" && attempts == 0 {
+                paths.timeout(selected)
+            } else {
+                TTL
+            };
             let flight = Flight {
                 segment,
                 sent,
+                timeout,
                 hop: selected,
                 attempts: attempts + 1,
                 acknowledged: false,

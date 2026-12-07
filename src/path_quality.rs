@@ -11,6 +11,7 @@ const UNKNOWN_RELAY: u64 = 150_000;
 struct Quality {
     hop: Hop,
     rtt_us: u64,
+    variation_us: u64,
     penalty: u64,
     samples: u32,
     bytes: u64,
@@ -34,6 +35,7 @@ impl Paths {
         self.entries.push(Quality {
             hop,
             rtt_us: 0,
+            variation_us: 0,
             penalty: 0,
             samples: 0,
             bytes: 0,
@@ -45,6 +47,11 @@ impl Paths {
     pub fn success(&mut self, hop: Hop, elapsed: Duration, bytes: usize) {
         let sample = elapsed.as_micros().clamp(1, 3_000_000) as u64;
         let entry = self.entry(hop);
+        entry.variation_us = if entry.samples == 0 {
+            sample / 2
+        } else {
+            (entry.variation_us * 3 + entry.rtt_us.abs_diff(sample)) / 4
+        };
         entry.rtt_us = if entry.samples == 0 {
             sample
         } else {
@@ -54,6 +61,17 @@ impl Paths {
         entry.penalty /= 2;
         entry.bytes = entry.bytes.saturating_add(bytes as u64);
         entry.elapsed_us = entry.elapsed_us.saturating_add(sample);
+    }
+
+    pub fn timeout(&self, hop: Option<Hop>) -> Duration {
+        let Some(entry) = self
+            .entries
+            .iter()
+            .find(|entry| Some(entry.hop) == hop && entry.samples >= 4)
+        else {
+            return Duration::from_secs(3);
+        };
+        Duration::from_micros((entry.rtt_us + 4 * entry.variation_us).clamp(400_000, 3_000_000))
     }
 
     pub fn report(&self) {
@@ -134,6 +152,21 @@ impl Paths {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timeout_is_bounded_and_requires_samples() {
+        let a = (0, [1; 6]);
+        let mut paths = Paths::default();
+        assert_eq!(paths.timeout(Some(a)), Duration::from_secs(3));
+        for _ in 0..4 {
+            paths.success(a, Duration::from_millis(5), 1024);
+        }
+        assert_eq!(paths.timeout(Some(a)), Duration::from_millis(400));
+        paths.success(a, Duration::from_secs(3), 1024);
+        assert!(paths.timeout(Some(a)) > Duration::from_millis(400));
+        assert!(paths.timeout(Some(a)) <= Duration::from_secs(3));
+        assert_eq!(paths.timeout(None), Duration::from_secs(3));
+    }
 
     #[test]
     fn prefers_measured_fast_path_and_avoids_failure() {

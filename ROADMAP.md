@@ -81,7 +81,8 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Bounded per-transfer first-hop RTT and loss scoring, exploration and redundant fallback (CI passed)
 - [ ] Route-quality integration tests with unequal paths and loss
 - [x] Adaptive sliding window up to eight blocks, individual ACKs and out-of-order disk assembly (CI passed; physical 1 MiB in 24.51 s, SHA-256 match reported by owner)
-- [x] In-flight-aware first-hop scheduling and adaptive pacing (CI pending)
+- [x] In-flight-aware first-hop scheduling and adaptive pacing (CI passed; physical 1 MiB delivered in 26.49 s, two retries reported by owner)
+- [x] Per-hop RTT variation and adaptive retransmission timeout, grouped congestion backoff (CI pending)
 - [ ] Verify independent-link aggregation and adaptive redundancy
 - [ ] Resume interrupted transfers and enforce storage limits
 - [ ] Isolated loss/reordering and physical transfer tests
