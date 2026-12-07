@@ -12,7 +12,7 @@ use link::Link;
 use network::NodeId;
 use std::{io, path::Path, process::ExitCode};
 
-const HELP: &str = "Usage: astnet <run|relay|listen|discover> <interface[,interface...]> [key-file]\n       astnet ping <interface[,interface...]> <node-id> [key-file]\n       astnet ping <interface> <node-id> --via <relay-id>\n       astnet identity <init|show> [key-file]\n       astnet --version";
+const HELP: &str = "Usage: astnet <run|relay|listen|discover> <interface[,interface...]> [key-file]\n       astnet ping <interface[,interface...]> <node-id> [key-file]\n       astnet ping <interface> <node-id> --via <relay-id>\n       astnet send <interface> <node-id> <text> [key-file]\n       astnet receive <interface> [key-file]\n       astnet identity <init|show> [key-file]\n       astnet --version";
 
 fn run(
     mode: &str,
@@ -20,9 +20,10 @@ fn run(
     key_file: Option<&str>,
     target: Option<NodeId>,
     via: Option<NodeId>,
+    data: Option<&[u8]>,
 ) -> io::Result<()> {
     let names: Vec<_> = interface.split(',').collect();
-    if names.len() > 8 || (!matches!(mode, "run" | "relay" | "ping") && names.len() != 1) {
+    if names.len() > 8 || (!matches!(mode, "run" | "relay" | "ping" | "send" | "receive") && names.len() != 1) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "run, relay and ping accept up to eight interfaces; listen/discover accept one",
@@ -50,7 +51,7 @@ fn run(
     for link in &links {
         eprintln!("Interface: {} ({:02x?})", link.name, link.mac);
     }
-    discovery::run(mode, &links, &key, target, via)
+    discovery::run(mode, &links, &key, target, via, data)
 }
 
 fn main() -> ExitCode {
@@ -96,7 +97,24 @@ fn main() -> ExitCode {
         ] => {
             let result = network::parse_id(target).and_then(|id| {
                 let relay = network::parse_id(via)?;
-                run("ping", interface, None, Some(id), Some(relay))
+                run("ping", interface, None, Some(id), Some(relay), None)
+            });
+            if let Err(e) = result {
+                eprintln!("astnet: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+        [Some("send"), Some(interface), Some(target), Some(data)]
+        | [Some("send"), Some(interface), Some(target), Some(data), Some(_)] => {
+            let result = network::parse_id(target).and_then(|id| {
+                run(
+                    "send",
+                    interface,
+                    args.get(4).copied().flatten(),
+                    Some(id),
+                    None,
+                    Some(data.as_bytes()),
+                )
             });
             if let Err(e) = result {
                 eprintln!("astnet: {e}");
@@ -112,6 +130,7 @@ fn main() -> ExitCode {
                     args.get(3).copied().flatten(),
                     Some(id),
                     None,
+                    None,
                 )
             });
             if let Err(e) = result {
@@ -120,15 +139,15 @@ fn main() -> ExitCode {
             }
         }
         [
-            Some(mode @ ("listen" | "discover" | "run" | "relay")),
+            Some(mode @ ("listen" | "discover" | "run" | "relay" | "receive")),
             Some(interface),
         ]
         | [
-            Some(mode @ ("listen" | "discover" | "run" | "relay")),
+            Some(mode @ ("listen" | "discover" | "run" | "relay" | "receive")),
             Some(interface),
             Some(_),
         ] => {
-            if let Err(e) = run(mode, interface, args.get(2).copied().flatten(), None, None) {
+            if let Err(e) = run(mode, interface, args.get(2).copied().flatten(), None, None, None) {
                 eprintln!("astnet: {e}");
                 return ExitCode::FAILURE;
             }

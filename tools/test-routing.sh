@@ -135,4 +135,10 @@ sudo ip -n ast-route-r2 link set b2 down
 sleep 2
 ping_dst | tee "$keys/recovered.log"
 grep -F "Reply from $(cat "$keys/dst.id")" "$keys/recovered.log"
+stop dst
+start dst receive d0
+sleep 5
+sudo ip netns exec ast-route-src timeout 16 "$bin" send s0 "$(cat "$keys/dst.id")" hello "$keys/src" | tee "$keys/data.log"
+grep -F "Delivered 5 bytes (authenticated ACK)" "$keys/data.log"
+grep -F "Received DATA: 68656c6c6f" "$keys/dst.log"
 echo "Isolated routing checks passed"

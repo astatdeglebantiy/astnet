@@ -7,6 +7,7 @@ use crate::{
     network::{self, Envelope, NodeId, ReplayCache},
     packet::{self, BROADCAST, CONFIRM, CONFIRM_LEN, HELLO, HELLO_LEN, REPLY, REPLY_LEN},
 };
+use astnet::transport::{self, Segment};
 use ed25519_compact::{KeyPair, PublicKey, Signature};
 use std::{
     io,
@@ -169,6 +170,8 @@ struct State {
     last_network: [Option<Instant>; 2],
     echo: Option<(Envelope, u8, [u8; 6])>,
     retry_at: Option<Instant>,
+    segment: Option<(Segment, [u8; 6])>,
+    last_transport: [Option<Instant>; 2],
 }
 
 impl State {
@@ -186,6 +189,8 @@ impl State {
             last_network: [None; 2],
             echo: None,
             retry_at: None,
+            segment: None,
+            last_transport: [None; 2],
         }
     }
 
@@ -221,7 +226,7 @@ impl State {
         }
         let now = Instant::now();
         match (mode, p.kind) {
-            ("listen" | "run" | "relay" | "ping", HELLO) if p.dst == BROADCAST => {
+            (_, HELLO) if p.dst == BROADCAST && mode != "discover" => {
                 if p.payload[..32] == id
                     || self.pending.len() >= MAX_PENDING
                     || self
@@ -246,12 +251,12 @@ impl State {
                     expires: now + TTL,
                 });
             }
-            ("listen" | "run" | "relay" | "ping", CONFIRM) if p.dst == link.mac => {
+            (_, CONFIRM) if p.dst == link.mac && mode != "discover" => {
                 if let Some(peer) = take_confirm(&mut self.pending, p.src, p.payload, now) {
                     observe(&mut self.peers, peer, p.src, now, interface);
                 }
             }
-            ("discover" | "run" | "relay" | "ping", REPLY) if p.dst == link.mac => {
+            (_, REPLY) if p.dst == link.mac && mode != "listen" => {
                 if now >= self.challenge_until
                     || p.payload[32..48] != self.challenge
                     || p.payload[..32] == id
@@ -281,8 +286,8 @@ impl State {
                 observe(&mut self.peers, transcript.responder, p.src, now, interface);
                 self.found.push(transcript.responder);
             }
-            ("run" | "relay" | "ping", network::ECHO_REQUEST | network::ECHO_REPLY)
-                if p.dst == link.mac =>
+            (_, network::ECHO_REQUEST | network::ECHO_REPLY)
+                if p.dst == link.mac && !matches!(mode, "listen" | "discover") =>
             {
                 let bucket = usize::from(p.kind == network::ECHO_REPLY);
                 if !self.peers.iter().any(|peer| peer.mac == p.src)
@@ -298,6 +303,22 @@ impl State {
                     return Ok(());
                 }
                 self.echo = Some((envelope, p.kind, p.src));
+            }
+            (_, transport::DATA | transport::ACK)
+                if p.dst == link.mac && matches!(mode, "relay" | "send" | "receive") =>
+            {
+                let bucket = usize::from(p.kind == transport::ACK);
+                if !self.peers.iter().any(|peer| peer.mac == p.src)
+                    || self.last_transport[bucket].is_some_and(|t| now.duration_since(t) < RATE)
+                {
+                    return Ok(());
+                }
+                self.last_transport[bucket] = Some(now);
+                if let Some(segment) = Segment::decode(p.kind, p.payload) {
+                    if segment.source != id {
+                        self.segment = Some((segment, p.src));
+                    }
+                }
             }
             _ => {}
         }
@@ -435,12 +456,50 @@ fn send_echo(link: &Link, mac: [u8; 6], kind: u8, envelope: &Envelope) -> io::Re
     )
 }
 
+struct Transit {
+    source: NodeId,
+    destination: NodeId,
+    transfer: [u8; 16],
+    attempt: [u8; 16],
+    sequence: u32,
+    ingress: (usize, [u8; 6]),
+    expires: Instant,
+}
+
+impl Transit {
+    fn matches(&self, segment: &Segment) -> bool {
+        self.source == segment.destination
+            && self.destination == segment.source
+            && self.transfer == segment.transfer
+            && self.attempt == segment.attempt
+            && self.sequence == segment.sequence
+    }
+}
+
+fn transmit_segment(
+    state: &mut State,
+    link: &Link,
+    mac: [u8; 6],
+    segment: &Segment,
+) -> io::Result<bool> {
+    let payload = segment.encode();
+    let frame = packet::encode(mac, link.mac, segment.kind, &payload);
+    match link.send(mac, &frame) {
+        Ok(()) => Ok(true),
+        Err(error) => {
+            handle_link_error(state, link, error)?;
+            Ok(false)
+        }
+    }
+}
+
 pub fn run(
     mode: &str,
     links: &[Link],
     key: &KeyPair,
     target: Option<NodeId>,
     via: Option<NodeId>,
+    data: Option<&[u8]>,
 ) -> io::Result<()> {
     if target == Some(*key.pk) {
         return Err(io::Error::new(
@@ -455,6 +514,10 @@ pub fn run(
     let mut probe: Option<Probe> = None;
     let mut reverse: Vec<Reverse> = Vec::with_capacity(128);
     let mut routes: Vec<Route> = Vec::with_capacity(MAX_ROUTES);
+    let mut transit: Vec<Transit> = Vec::with_capacity(128);
+    let mut sent_segment: Option<Segment> = None;
+    let mut transport_sent = None;
+    let mut seen_segments = Vec::with_capacity(256);
     loop {
         if mode == "discover" && Instant::now() >= deadline {
             break;
@@ -466,6 +529,8 @@ pub fn run(
             }
         }
         reverse.retain(|entry| entry.expires > now);
+        transit.retain(|entry| entry.expires > now);
+        seen_segments.retain(|(_, expires)| *expires > now);
         routes.retain(|route| route.valid(&states, now));
         for index in 0..links.len() {
             let link = &links[index];
@@ -480,6 +545,86 @@ pub fn run(
             }
             if states[index].retry_at.take().is_some() {
                 eprintln!("Link available on {}", link.name);
+            }
+            if let Some((mut segment, mac)) = states[index].segment.take() {
+                let stamp = (segment.source, segment.attempt, segment.kind);
+                if seen_segments.len() < 256 && !seen_segments.iter().any(|(id, _)| *id == stamp) {
+                    seen_segments.push((stamp, Instant::now() + Duration::from_secs(60)));
+                    if segment.destination == *key.pk {
+                        if mode == "receive" && segment.kind == transport::DATA
+                            && segment.sequence == 0
+                        {
+                            println!("Received DATA: {}", identity::hex(&segment.data));
+                            let ack = Segment::new(
+                                key,
+                                segment.source,
+                                segment.transfer,
+                                segment.attempt,
+                                segment.sequence,
+                                transport::ACK,
+                                b"",
+                            )
+                            .ok_or_else(|| io::Error::other("invalid ACK"))?;
+                            if !transmit_segment(&mut states[index], link, mac, &ack)? {
+                                return Err(io::Error::other("ACK link unavailable"));
+                            }
+                            return Ok(());
+                        }
+                        if mode == "send"
+                            && sent_segment.as_ref().is_some_and(|s| segment.acknowledges(s))
+                        {
+                            println!(
+                                "Delivered {} bytes (authenticated ACK)",
+                                data.unwrap_or_default().len()
+                            );
+                            return Ok(());
+                        }
+                    } else if mode == "relay" && segment.advance() {
+                        if segment.kind == transport::DATA && transit.len() < 128 {
+                            let hops = next_hops(
+                                &states,
+                                segment.destination,
+                                Some((index, mac)),
+                                Instant::now(),
+                            );
+                            let mut forwarded = false;
+                            for (out, next) in hops {
+                                forwarded |= transmit_segment(
+                                    &mut states[out],
+                                    &links[out],
+                                    next,
+                                    &segment,
+                                )?;
+                            }
+                            if forwarded {
+                                transit.push(Transit {
+                                    source: segment.source,
+                                    destination: segment.destination,
+                                    transfer: segment.transfer,
+                                    attempt: segment.attempt,
+                                    sequence: segment.sequence,
+                                    ingress: (index, mac),
+                                    expires: Instant::now() + TTL,
+                                });
+                            }
+                        } else if segment.kind == transport::ACK {
+                            if let Some(i) = transit.iter().position(|t| t.matches(&segment)) {
+                                let entry = transit.swap_remove(i);
+                                let (out, next) = entry.ingress;
+                                if (out, next) != (index, mac)
+                                    && states[out].peers.iter().any(|peer| peer.mac == next)
+                                {
+                                    transmit_segment(
+                                        &mut states[out],
+                                        &links[out],
+                                        next,
+                                        &segment,
+                                    )?;
+                                }
+                            }
+                        }
+                    }
+                }
             }
             let Some((mut envelope, kind, mac)) = states[index].echo.take() else {
                 continue;
@@ -584,6 +729,46 @@ pub fn run(
         }
         if states.iter().all(|state| state.retry_at.is_some()) {
             std::thread::sleep(Duration::from_millis(20));
+        }
+        if mode == "send" {
+            let now = Instant::now();
+            if let Some(sent) = transport_sent {
+                if now >= sent + TTL {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "DATA ACK timeout"));
+                }
+            } else if let Some(target) = target {
+                let hops = if let Some(route) = direct_route(&states, target, now) {
+                    vec![route]
+                } else if now >= discovery_deadline {
+                    next_hops(&states, target, None, now)
+                } else {
+                    Vec::new()
+                };
+                if hops.is_empty() && now >= discovery_deadline {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "no authenticated next hop",
+                    ));
+                }
+                if !hops.is_empty() {
+                    let segment = Segment::new(
+                        key,
+                        target,
+                        identity::random()?,
+                        identity::random()?,
+                        0,
+                        transport::DATA,
+                        data.unwrap_or_default(),
+                    )
+                    .ok_or_else(|| io::Error::other("invalid DATA"))?;
+                    for (out, next) in hops {
+                        transmit_segment(&mut states[out], &links[out], next, &segment)?;
+                    }
+                    transport_sent = Some(Instant::now());
+                    sent_segment = Some(segment);
+                }
+            }
+            continue;
         }
         if let Some(target) = target {
             if let Some(request) = &probe {

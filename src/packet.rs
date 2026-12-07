@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use crate::network;
+use astnet::transport;
 
 pub const ETHERTYPE: u16 = 0x88b5;
 pub const BROADCAST: [u8; 6] = [255; 6];
@@ -23,14 +24,25 @@ fn payload_len(kind: u8) -> Option<usize> {
     }
 }
 
-pub fn encode<const N: usize>(dst: [u8; 6], src: [u8; 6], kind: u8, payload: &[u8; N]) -> Vec<u8> {
-    assert_eq!(payload_len(kind), Some(N));
-    let mut frame = vec![0; HEADER + N];
+fn valid_len(kind: u8, len: usize) -> bool {
+    match kind {
+        transport::DATA => {
+            (transport::HEADER + 1..=transport::HEADER + transport::MAX_DATA).contains(&len)
+        }
+        transport::ACK => len == transport::HEADER,
+        _ => payload_len(kind) == Some(len),
+    }
+}
+
+pub fn encode(dst: [u8; 6], src: [u8; 6], kind: u8, payload: &[u8]) -> Vec<u8> {
+    let len = payload.len();
+    assert!(valid_len(kind, len));
+    let mut frame = vec![0; HEADER + len];
     frame[..6].copy_from_slice(&dst);
     frame[6..12].copy_from_slice(&src);
     frame[12..14].copy_from_slice(&ETHERTYPE.to_be_bytes());
     frame[14..16].copy_from_slice(&[2, kind]);
-    frame[16..18].copy_from_slice(&(N as u16).to_be_bytes());
+    frame[16..18].copy_from_slice(&(len as u16).to_be_bytes());
     frame[HEADER..].copy_from_slice(payload);
     frame
 }
@@ -46,8 +58,8 @@ pub fn decode(frame: &[u8]) -> Option<Packet<'_>> {
     if frame.len() < HEADER || frame[12..14] != ETHERTYPE.to_be_bytes() || frame[14] != 2 {
         return None;
     }
-    let len = payload_len(frame[15])?;
-    if frame.len() != HEADER + len || frame[16..18] != (len as u16).to_be_bytes() {
+    let len = u16::from_be_bytes(frame[16..18].try_into().ok()?) as usize;
+    if !valid_len(frame[15], len) || frame.len() != HEADER + len {
         return None;
     }
     let src: [u8; 6] = frame[6..12].try_into().ok()?;
