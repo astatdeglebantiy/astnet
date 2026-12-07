@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use std::time::Duration;
+
+pub type Hop = (usize, [u8; 6]);
+
+const MAX_PATHS: usize = 32;
+const UNKNOWN_DIRECT: u64 = 50_000;
+const UNKNOWN_RELAY: u64 = 150_000;
+
+struct Quality {
+    hop: Hop,
+    rtt_us: u64,
+    penalty: u64,
+    samples: u32,
+}
+
+#[derive(Default)]
+pub struct Paths {
+    entries: Vec<Quality>,
+    cursor: usize,
+}
+
+impl Paths {
+    fn entry(&mut self, hop: Hop) -> &mut Quality {
+        if let Some(index) = self.entries.iter().position(|entry| entry.hop == hop) {
+            return &mut self.entries[index];
+        }
+        if self.entries.len() == MAX_PATHS {
+            self.entries.remove(0);
+        }
+        self.entries.push(Quality {
+            hop,
+            rtt_us: 0,
+            penalty: 0,
+            samples: 0,
+        });
+        self.entries.last_mut().unwrap()
+    }
+
+    pub fn success(&mut self, hop: Hop, elapsed: Duration) {
+        let sample = elapsed.as_micros().clamp(1, 3_000_000) as u64;
+        let entry = self.entry(hop);
+        entry.rtt_us = if entry.samples == 0 {
+            sample
+        } else {
+            (entry.rtt_us * 7 + sample) / 8
+        };
+        entry.samples = entry.samples.saturating_add(1);
+        entry.penalty /= 2;
+    }
+
+    pub fn failure(&mut self, hop: Hop) {
+        let entry = self.entry(hop);
+        entry.penalty = (entry.penalty + 500_000).min(3_000_000);
+    }
+
+    pub fn choose(&mut self, candidates: &[(Hop, bool)], sequence: usize, explore: bool) -> Option<Hop> {
+        if candidates.is_empty() {
+            return None;
+        }
+        if explore && sequence > 0 && sequence & 127 == 0 {
+            for entry in &mut self.entries {
+                entry.penalty /= 2;
+            }
+        }
+        // Explore candidates periodically when the caller permits exploration.
+        if explore && sequence > 0 && sequence & 15 == 0 {
+            self.cursor = self.cursor.wrapping_add(1);
+            let hop = candidates[self.cursor % candidates.len()].0;
+            if !self
+                .entries
+                .iter()
+                .any(|entry| entry.hop == hop && entry.penalty >= 500_000)
+            {
+                return Some(hop);
+            }
+        }
+        candidates
+            .iter()
+            .min_by_key(|(hop, direct)| {
+                let default = if *direct {
+                    UNKNOWN_DIRECT
+                } else {
+                    UNKNOWN_RELAY
+                };
+                self.entries
+                    .iter()
+                    .find(|entry| entry.hop == *hop)
+                    .map_or(default, |entry| {
+                        let rtt = if entry.samples == 0 {
+                            default
+                        } else {
+                            entry.rtt_us
+                        };
+                        rtt + entry.penalty
+                    })
+            })
+            .map(|(hop, _)| *hop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prefers_measured_fast_path_and_avoids_failure() {
+        let a = (0, [1; 6]);
+        let b = (1, [2; 6]);
+        let candidates = [(a, true), (b, false)];
+        let mut paths = Paths::default();
+        assert_eq!(paths.choose(&candidates, 0, true), Some(a));
+        paths.success(a, Duration::from_millis(80));
+        paths.success(b, Duration::from_millis(10));
+        assert_eq!(paths.choose(&candidates, 1, true), Some(b));
+        paths.failure(b);
+        assert_eq!(paths.choose(&candidates, 2, false), Some(a));
+        assert_eq!(paths.choose(&candidates, 16, true), Some(a));
+    }
+}

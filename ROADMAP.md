@@ -77,7 +77,11 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Stop-and-wait single-block delivery with fresh attempt IDs and bounded retries (CI passed)
 - [x] Single-block receiver deduplication during ACK grace period (CI passed)
 - [x] Ordered multi-block reassembly and atomic file publication (CI passed; physical SHA-256 match reported by owner)
-- [x] Disk-streamed transfers up to 64 MiB (CI pending)
+- [x] Disk-streamed transfers up to 64 MiB (CI passed; 1 MiB physical SHA-256 match reported by owner)
+- [x] Bounded per-transfer first-hop RTT and loss scoring, exploration and redundant fallback (CI pending)
+- [ ] Route-quality integration tests with unequal paths and loss
+- [ ] Sliding window and selective acknowledgments
+- [ ] Concurrent multipath scheduling and adaptive redundancy
 - [ ] Resume interrupted transfers and enforce storage limits
 - [ ] Isolated loss/reordering and physical transfer tests
 

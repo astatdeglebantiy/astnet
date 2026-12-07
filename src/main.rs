@@ -8,6 +8,7 @@ mod identity;
 mod link;
 mod network;
 mod packet;
+mod path_quality;
 
 use link::Link;
 use network::NodeId;

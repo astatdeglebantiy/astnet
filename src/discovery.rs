@@ -413,6 +413,27 @@ fn next_hops(
     candidates
 }
 
+fn transport_candidates(
+    states: &[State],
+    target: NodeId,
+    now: Instant,
+) -> Vec<(crate::path_quality::Hop, bool)> {
+    let mut candidates = Vec::with_capacity(8);
+    for direct in [true, false] {
+        for (index, state) in states.iter().enumerate() {
+            for peer in &state.peers {
+                if (peer.id == target) == direct
+                    && now.duration_since(peer.seen) < PEER_TTL
+                    && candidates.len() < 8
+                {
+                    candidates.push(((index, peer.mac), direct));
+                }
+            }
+        }
+    }
+    candidates
+}
+
 const ROUTE_TTL: Duration = Duration::from_secs(30);
 const MAX_ROUTES: usize = 128;
 
@@ -525,6 +546,9 @@ pub fn run(
     let mut transit: Vec<Transit> = Vec::with_capacity(128);
     let mut sent_segment: Option<Segment> = None;
     let mut transport_sent = None;
+    let mut paths = crate::path_quality::Paths::default();
+    let mut selected_hop = None;
+    let mut selected_at = None;
     let mut attempts = 0;
     let mut sequence = 0usize;
     let mut send_after = Instant::now();
@@ -659,6 +683,11 @@ pub fn run(
                                 .as_ref()
                                 .is_some_and(|s| segment.acknowledges(s))
                         {
+                            if let (Some(hop), Some(sent)) = (selected_hop, transport_sent) {
+                                if hop == (index, mac) {
+                                    paths.success(hop, Instant::now().duration_since(sent));
+                                }
+                            }
                             sequence += 1;
                             if sequence < block_count {
                                 attempts = 0;
@@ -827,6 +856,9 @@ pub fn run(
                     if attempts >= 3 {
                         return Err(io::Error::new(io::ErrorKind::TimedOut, "DATA ACK timeout"));
                     }
+                    if let Some(hop) = selected_hop {
+                        paths.failure(hop);
+                    }
                     println!("Retry DATA (attempt {})", attempts + 1);
                     transport_sent = None;
                 }
@@ -834,12 +866,24 @@ pub fn run(
                 if now < send_after {
                     continue;
                 }
-                let hops = if let Some(route) = direct_route(&states, target, now) {
-                    vec![route]
-                } else if now >= discovery_deadline {
-                    next_hops(&states, target, None, now)
+                let mut candidates = transport_candidates(&states, target, now);
+                if now < discovery_deadline
+                    && sequence == 0
+                    && attempts == 0
+                    && !candidates.iter().any(|(_, direct)| *direct)
+                {
+                    candidates.clear();
+                }
+                let hop = paths.choose(&candidates, sequence, attempts == 0);
+                let hops = if attempts >= 2
+                    || (sequence == 0
+                        && hop.is_some()
+                        && !candidates.iter().any(|(_, direct)| *direct))
+                {
+                    // Preserve bounded discovery for an unknown remote destination.
+                    candidates.iter().map(|(hop, _)| *hop).collect()
                 } else {
-                    Vec::new()
+                    hop.into_iter().collect::<Vec<_>>()
                 };
                 if hops.is_empty() && now >= discovery_deadline {
                     return Err(io::Error::new(
@@ -874,11 +918,23 @@ pub fn run(
                         &payload,
                     )
                     .ok_or_else(|| io::Error::other("invalid DATA"))?;
+                    selected_hop = if hops.len() == 1 {
+                        Some(hops[0])
+                    } else {
+                        None
+                    };
+                    if selected_hop != selected_at {
+                        if let Some((out, next)) = selected_hop {
+                            eprintln!("Transport path: {} via {:02x?}", links[out].name, next);
+                        }
+                        selected_at = selected_hop;
+                    }
+                    let sent = Instant::now();
                     for (out, next) in hops {
                         transmit_segment(&mut states[out], &links[out], next, &segment)?;
                     }
                     attempts += 1;
-                    transport_sent = Some(Instant::now());
+                    transport_sent = Some(sent);
                     sent_segment = Some(segment);
                 }
             }
