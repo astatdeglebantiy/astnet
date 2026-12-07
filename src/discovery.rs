@@ -486,6 +486,10 @@ fn transmit_segment(
     let frame = packet::encode(mac, link.mac, segment.kind, &payload);
     match link.send(mac, &frame) {
         Ok(()) => Ok(true),
+        Err(error) if error.raw_os_error() == Some(libc::ENOBUFS) => {
+            eprintln!("Transport packet dropped on {}: {error}", link.name);
+            Ok(false)
+        }
         Err(error) => {
             handle_link_error(state, link, error)?;
             Ok(false)
