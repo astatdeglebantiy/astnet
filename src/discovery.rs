@@ -666,10 +666,7 @@ pub fn run(
                                 send_after = Instant::now() + Duration::from_millis(120);
                                 continue;
                             }
-                            println!(
-                                "Delivered {} bytes (authenticated ACK)",
-                                total_bytes
-                            );
+                            println!("Delivered {} bytes (authenticated ACK)", total_bytes);
                             return Ok(());
                         }
                     } else if mode == "relay" && segment.advance() {

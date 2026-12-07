@@ -135,7 +135,7 @@ fn main() -> ExitCode {
             Some(_),
         ] => {
             let result = network::parse_id(target).and_then(|id| {
-                 run(
+                run(
                     mode,
                     interface,
                     args.get(4).copied().flatten(),
