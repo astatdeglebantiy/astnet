@@ -570,7 +570,13 @@ pub fn run(
     let mut transit: Vec<Transit> = Vec::with_capacity(128);
     let mut flights: Vec<Flight> = Vec::with_capacity(WINDOW);
     let mut paths = crate::path_quality::Paths::default();
+    let mut acknowledged_bytes = 0u64;
+    let mut retries = 0u64;
+    let mut path_changes = 0u64;
     let mut selected_at = None;
+    let started = Instant::now();
+    let mut last_progress = started;
+    let mut last_bytes = 0u64;
     let mut sequence = 0usize;
     let mut window = 1usize;
     let mut successes = 0usize;
@@ -710,6 +716,9 @@ pub fn run(
                                     paths.success((index, mac), flight.sent.elapsed());
                                 }
                                 flight.acknowledged = true;
+                                if mode == "send" || flight.segment.sequence != 0 {
+                                    acknowledged_bytes += flight.segment.data.len() as u64;
+                                }
                                 successes += 1;
                                 if successes >= window {
                                     window = (window + 1).min(WINDOW);
@@ -719,6 +728,13 @@ pub fn run(
                                     flights.remove(0);
                                 }
                                 if sequence == block_count && flights.is_empty() {
+                                    if mode == "send-file" {
+                                        let elapsed = started.elapsed().as_secs_f64();
+                                        let rate = total_bytes as f64 / elapsed.max(0.001) / 1024.0;
+                                        eprintln!(
+                                            "Transfer: {elapsed:.2}s | {rate:.1} KiB/s | retries {retries} | path changes {path_changes}"
+                                        );
+                                    }
                                     println!("Delivered {} bytes (authenticated ACK)", total_bytes);
                                     return Ok(());
                                 }
@@ -877,6 +893,16 @@ pub fn run(
         }
         if matches!(mode, "send" | "send-file") {
             let now = Instant::now();
+            if mode == "send-file" && now.duration_since(last_progress).as_secs() >= 1 {
+                let rate = (acknowledged_bytes - last_bytes) as f64
+                    / now.duration_since(last_progress).as_secs_f64()
+                    / 1024.0;
+                eprintln!(
+                    "Progress: {acknowledged_bytes}/{total_bytes} bytes | {rate:.1} KiB/s | window {window} | retries {retries} | path changes {path_changes}"
+                );
+                last_progress = now;
+                last_bytes = acknowledged_bytes;
+            }
             if now < send_after {
                 continue;
             }
@@ -896,6 +922,7 @@ pub fn run(
                 }
                 window = (window / 2).max(1);
                 successes = 0;
+                retries += 1;
                 println!("Retry DATA (attempt {})", flight.attempts + 1);
                 (
                     flight.segment.sequence as usize,
@@ -961,8 +988,11 @@ pub fn run(
             .ok_or_else(|| io::Error::other("invalid DATA"))?;
             let selected = if hops.len() == 1 { Some(hops[0]) } else { None };
             if selected != selected_at {
-                if let Some((out, next)) = selected {
-                    eprintln!("Transport path: {} via {:02x?}", links[out].name, next);
+                path_changes += 1;
+                if mode == "send" {
+                    if let Some((out, next)) = selected {
+                        eprintln!("Transport path: {} via {:02x?}", links[out].name, next);
+                    }
                 }
                 selected_at = selected;
             }
