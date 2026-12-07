@@ -7,6 +7,7 @@ mod identity;
 #[allow(unsafe_code)]
 mod link;
 mod network;
+mod objects;
 mod packet;
 mod path_quality;
 
@@ -14,7 +15,7 @@ use link::Link;
 use network::NodeId;
 use std::{io, path::Path, process::ExitCode};
 
-const HELP: &str = "Usage: astnet <run|relay|listen|discover> <interface[,interface...]> [key-file]\n       astnet ping <interface[,interface...]> <node-id> [key-file]\n       astnet ping <interface> <node-id> --via <relay-id>\n       astnet send <interface> <node-id> <text> [key-file]\n       astnet receive <interface> [key-file]\n       astnet send-file <interface[,interface...]> <node-id> <path> [key-file]\n       astnet receive-file <interface[,interface...]> <path> [key-file]\n       astnet identity <init|show> [key-file]\n       astnet --version";
+const HELP: &str = "Usage: astnet <run|relay|listen|discover> <interface[,interface...]> [key-file]\n       astnet ping <interface[,interface...]> <node-id> [key-file]\n       astnet ping <interface> <node-id> --via <relay-id>\n       astnet send <interface> <node-id> <text> [key-file]\n       astnet receive <interface> [key-file]\n       astnet send-file <interface[,interface...]> <node-id> <path> [key-file]\n       astnet receive-file <interface[,interface...]> <path> [key-file]\n       astnet identity <init|show> [key-file]\n       astnet object <store> <publish|revise|import|export|read|inspect> ...\n       astnet --version";
 
 fn run(
     mode: &str,
@@ -70,6 +71,12 @@ fn main() -> ExitCode {
             Some(sha) => println!("astnet {}-dev+{sha}", env!("CARGO_PKG_VERSION")),
             None => println!("astnet {}", env!("CARGO_PKG_VERSION")),
         },
+        [Some("object"), rest @ ..] => {
+            if let Err(e) = objects::run(rest) {
+                eprintln!("astnet: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
         [Some("identity"), Some(mode @ ("init" | "show"))]
         | [Some("identity"), Some(mode @ ("init" | "show")), Some(_)] => {
             let path = std::path::Path::new(
