@@ -11,6 +11,18 @@ use std::{
 pub const MAX_OBJECTS: usize = 4096;
 pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum ChainStatus {
+    Verified,
+    Incomplete(ObjectId),
+    Invalid,
+}
+
+pub struct History {
+    pub entries: Vec<(ObjectId, u64)>,
+    pub status: ChainStatus,
+}
+
 pub struct Store {
     root: PathBuf,
     directory: File,
@@ -78,6 +90,74 @@ impl Store {
             return Err(io::Error::other("object ID mismatch"));
         }
         Ok(object)
+    }
+
+    pub fn inventory(&self) -> io::Result<Vec<ObjectId>> {
+        let mut ids = Vec::new();
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            let filename = entry.file_name();
+            if filename == ".pending" {
+                continue;
+            }
+            let value = filename
+                .to_str()
+                .filter(|value| valid_name(value))
+                .ok_or_else(|| io::Error::other("invalid store entry"))?;
+            if !entry.file_type()?.is_file() || ids.len() >= MAX_OBJECTS {
+                return Err(io::Error::other("invalid or oversized inventory"));
+            }
+            let mut id = [0; 64];
+            for (index, byte) in id.iter_mut().enumerate() {
+                *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16)
+                    .map_err(io::Error::other)?;
+            }
+            ids.push(id);
+        }
+        ids.sort_unstable();
+        Ok(ids)
+    }
+
+    pub fn history(&self, id: &ObjectId) -> io::Result<History> {
+        let mut object = self.get(id)?;
+        let mut entries = vec![(*id, object.version())];
+        let status = loop {
+            if object.version() == 1 {
+                break ChainStatus::Verified;
+            }
+            let previous = object.previous();
+            let parent = match self.get(&previous) {
+                Ok(parent) => parent,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    break ChainStatus::Incomplete(previous);
+                }
+                Err(error) => return Err(error),
+            };
+            if !object.follows(&parent) || entries.len() >= MAX_OBJECTS {
+                break ChainStatus::Invalid;
+            }
+            entries.push((previous, parent.version()));
+            object = parent;
+        };
+        Ok(History { entries, status })
+    }
+
+    pub fn conflicts(&self, id: &ObjectId) -> io::Result<Vec<ObjectId>> {
+        let object = self.get(id)?;
+        let mut conflicts = Vec::new();
+        for candidate in self.inventory()? {
+            if candidate == *id {
+                continue;
+            }
+            let other = self.get(&candidate)?;
+            if other.publisher() == object.publisher()
+                && other.series() == object.series()
+                && other.version() == object.version()
+            {
+                conflicts.push(candidate);
+            }
+        }
+        Ok(conflicts)
     }
 
     pub fn import(&mut self, bytes: &[u8]) -> io::Result<ObjectId> {
@@ -167,6 +247,30 @@ mod tests {
         let b = Object::new(&key, [2; 16], 2, id, b"branch B").unwrap();
         assert_ne!(store.put(&a).unwrap(), store.put(&b).unwrap());
         assert_eq!(fs::read_dir(&path).unwrap().count(), 3);
+        assert_eq!(store.inventory().unwrap().len(), 3);
+        assert_eq!(
+            store.history(&a.id()).unwrap().status,
+            ChainStatus::Verified
+        );
+        assert_eq!(store.conflicts(&a.id()).unwrap(), vec![b.id()]);
+        let replica_path = root.join("replica");
+        let mut replica = Store::open(&replica_path).unwrap();
+        replica.put(&a).unwrap();
+        assert_eq!(
+            replica.history(&a.id()).unwrap().status,
+            ChainStatus::Incomplete(id)
+        );
+        replica.put(&first).unwrap();
+        assert_eq!(
+            replica.history(&a.id()).unwrap().status,
+            ChainStatus::Verified
+        );
+        let invalid = Object::new(&key, [2; 16], 3, id, b"skipped version").unwrap();
+        replica.put(&invalid).unwrap();
+        assert_eq!(
+            replica.history(&invalid.id()).unwrap().status,
+            ChainStatus::Invalid
+        );
         let mut bad = first.encode();
         bad[HEADER - 1] ^= 1;
         assert!(store.import(&bad).is_err());

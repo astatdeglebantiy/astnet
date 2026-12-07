@@ -3,7 +3,7 @@
 use crate::identity;
 use astnet::{
     information::{HEADER, MAX_PAYLOAD, Object, ObjectId},
-    store::Store,
+    store::{ChainStatus, Store},
 };
 use std::{
     fs::{self, File, OpenOptions},
@@ -12,7 +12,7 @@ use std::{
     path::Path,
 };
 
-const USAGE: &str = "object <store> publish <payload-file> [key-file]; revise <parent-id> <payload-file> [key-file]; import <object-file>; export <id> <output>; read <id> <output>; inspect <id>";
+const USAGE: &str = "object <store> publish <payload-file> [key-file]; revise <parent-id> <payload-file> [key-file]; import <object-file>; export <id> <output>; read <id> <output>; inspect <id>; list; history <id>; verify <id>; conflicts <id>";
 
 fn parse_id(value: &str) -> io::Result<ObjectId> {
     if value.len() != 128 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -117,6 +117,43 @@ pub fn run(args: &[Option<&str>]) -> io::Result<()> {
                 write_output(Path::new(output), &object.encode())?;
             } else {
                 write_output(Path::new(output), object.payload())?;
+            }
+        }
+        [Some("list")] => {
+            for id in store.inventory()? {
+                let object = store.get(&id)?;
+                println!(
+                    "{} v{} {} bytes",
+                    identity::hex(&id),
+                    object.version(),
+                    object.payload().len()
+                );
+            }
+        }
+        [Some(mode @ ("history" | "verify")), Some(id)] => {
+            let history = store.history(&parse_id(id)?)?;
+            if *mode == "history" {
+                for (id, version) in &history.entries {
+                    println!("v{version} {}", identity::hex(id));
+                }
+            }
+            match history.status {
+                ChainStatus::Verified => println!("Verified"),
+                ChainStatus::Incomplete(id) => {
+                    println!("Incomplete: missing {}", identity::hex(&id));
+                    return Err(io::Error::other("incomplete history"));
+                }
+                ChainStatus::Invalid => return Err(io::Error::other("invalid history")),
+            }
+        }
+        [Some("conflicts"), Some(id)] => {
+            let conflicts = store.conflicts(&parse_id(id)?)?;
+            if conflicts.is_empty() {
+                println!("No local conflicts");
+            } else {
+                for conflict in conflicts {
+                    println!("Conflict: {}", identity::hex(&conflict));
+                }
             }
         }
         [Some("inspect"), Some(id)] => {

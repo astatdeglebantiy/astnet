@@ -94,8 +94,9 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 
 - [x] Define canonical signed immutable objects and version links ([AST-0401](docs/standards/AST-0401.md)); codec and unit tests implemented, CI passed
 - [x] Bounded content-addressed persistent object storage with atomic deduplication (CI passed)
-- [x] Local publish, revise, inspect, import, export and read commands (implemented; CI pending)
-- [ ] Verify predecessor chains, preserve forks and enforce storage quotas
+- [x] Local publish, revise, inspect, import, export and read commands (CI passed; physical offline publish/revise/export/import/read reported by owner)
+- [x] Verify predecessor chains, report missing predecessors and detect same-version conflicts; bounded inventory (implemented; CI pending)
+- [ ] Physical history/conflict verification and quota boundary tests
 - [ ] Offline hardware validation and numbered release
 
 ## Release tooling
