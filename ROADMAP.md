@@ -103,8 +103,8 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 
 ## Replication (0.0.6)
 
-- [ ] Specify explicit opt-in inventory and missing-object exchange with bounded batches and authenticated peers
-- [ ] Implement canonical inventory/request codec and tests
+- [x] Draft explicit opt-in inventory and missing-object exchange with bounded batches and authenticated peers ([AST-0501](docs/standards/AST-0501.md))
+- [x] Implement canonical inventory/request codec, ordered snapshots and linear set difference (CI pending)
 - [ ] Integrate verified object exchange with native reliable transport, without invoking subprocesses
 - [ ] Reconcile missing objects and predecessors; preserve forks, enforce quotas and avoid redundant transfers
 - [ ] Validate interrupted exchange, offline reads and multi-device replication
