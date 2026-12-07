@@ -60,6 +60,7 @@ pub struct Assembly {
     output: PathBuf,
     size: u64,
     written: u64,
+    pending: u8,
 }
 
 impl Assembly {
@@ -96,6 +97,7 @@ impl Assembly {
             output: path.to_owned(),
             size,
             written: 0,
+            pending: 0,
         }))
     }
 
@@ -118,7 +120,7 @@ impl Assembly {
             return Ok(segment.same_block(&self.manifest));
         }
         let offset = (u64::from(segment.sequence) - 1) * MAX_DATA as u64;
-        if offset >= self.size || offset > self.written {
+        if offset >= self.size || offset >= self.written + 8 * MAX_DATA as u64 {
             return Ok(false);
         }
         let len = (self.size - offset).min(MAX_DATA as u64) as usize;
@@ -126,13 +128,22 @@ impl Assembly {
             return Ok(false);
         }
         self.file.seek(SeekFrom::Start(offset))?;
-        if offset < self.written {
+        let bit = if offset < self.written {
+            0
+        } else {
+            1u8 << ((offset - self.written) / MAX_DATA as u64)
+        };
+        if bit == 0 || self.pending & bit != 0 {
             let mut bytes = vec![0; len];
             self.file.read_exact(&mut bytes)?;
             return Ok(bytes == segment.data);
         }
         self.file.write_all(&segment.data)?;
-        self.written += len as u64;
+        self.pending |= bit;
+        while self.pending & 1 != 0 {
+            self.pending >>= 1;
+            self.written += (self.size - self.written).min(MAX_DATA as u64);
+        }
         Ok(true)
     }
 
@@ -173,12 +184,12 @@ mod tests {
             Segment::new(&a, *b.pk, [3; 16], [4; 16], i as u32, DATA, &bytes).unwrap()
         };
         let mut assembly = Assembly::begin(&output, &segment(0)).unwrap().unwrap();
-        assert!(!assembly.accept(&segment(2)).unwrap());
-        assert!(assembly.accept(&segment(1)).unwrap());
-        assert!(assembly.accept(&segment(1)).unwrap());
+        assert!(assembly.accept(&segment(2)).unwrap());
+        assert!(assembly.accept(&segment(2)).unwrap());
         assert!(!assembly.complete());
         assert!(!output.exists());
-        assert!(assembly.accept(&segment(2)).unwrap());
+        assert!(assembly.accept(&segment(1)).unwrap());
+        assert!(assembly.accept(&segment(1)).unwrap());
         assembly.publish().unwrap();
         assert_eq!(fs::read(&output).unwrap(), data);
         assert!(assembly.publish().is_err());

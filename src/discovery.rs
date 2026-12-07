@@ -16,6 +16,8 @@ use std::{
 
 const TTL: Duration = Duration::from_secs(3);
 const RATE: Duration = Duration::from_millis(100);
+const TRANSPORT_RATE: Duration = Duration::from_millis(100);
+const WINDOW: usize = 8;
 const MAX_PENDING: usize = 32;
 const MAX_PEERS: usize = 128;
 const PEER_TTL: Duration = Duration::from_secs(20);
@@ -172,6 +174,7 @@ struct State {
     retry_at: Option<Instant>,
     segment: Option<(Segment, [u8; 6])>,
     last_transport: [Option<Instant>; 2],
+    transport_count: [u8; 2],
 }
 
 impl State {
@@ -191,6 +194,7 @@ impl State {
             retry_at: None,
             segment: None,
             last_transport: [None; 2],
+            transport_count: [0; 2],
         }
     }
 
@@ -215,7 +219,12 @@ impl State {
             hello(link, id, self.challenge)?;
         }
         let mut buf = [0; 1514];
-        let Some(n) = link.receive(&mut buf, Some(Duration::from_millis(20)))? else {
+        let poll_ms = if matches!(mode, "relay" | "send-file" | "receive-file") {
+            5
+        } else {
+            20
+        };
+        let Some(n) = link.receive(&mut buf, Some(Duration::from_millis(poll_ms)))? else {
             return Ok(());
         };
         let Some(p) = packet::decode(&buf[..n]) else {
@@ -312,12 +321,19 @@ impl State {
                     ) =>
             {
                 let bucket = usize::from(p.kind == transport::ACK);
-                if !self.peers.iter().any(|peer| peer.mac == p.src)
-                    || self.last_transport[bucket].is_some_and(|t| now.duration_since(t) < RATE)
-                {
+                if !self.peers.iter().any(|peer| peer.mac == p.src) {
                     return Ok(());
                 }
-                self.last_transport[bucket] = Some(now);
+                if self.last_transport[bucket]
+                    .is_none_or(|t| now.duration_since(t) >= TRANSPORT_RATE)
+                {
+                    self.last_transport[bucket] = Some(now);
+                    self.transport_count[bucket] = 0;
+                }
+                if self.transport_count[bucket] >= 16 {
+                    return Ok(());
+                }
+                self.transport_count[bucket] += 1;
                 if let Some(segment) = Segment::decode(p.kind, p.payload) {
                     if segment.source != id {
                         self.segment = Some((segment, p.src));
@@ -522,6 +538,14 @@ fn transmit_segment(
     }
 }
 
+struct Flight {
+    segment: Segment,
+    sent: Instant,
+    hop: Option<crate::path_quality::Hop>,
+    attempts: usize,
+    acknowledged: bool,
+}
+
 pub fn run(
     mode: &str,
     links: &[Link],
@@ -544,13 +568,13 @@ pub fn run(
     let mut reverse: Vec<Reverse> = Vec::with_capacity(128);
     let mut routes: Vec<Route> = Vec::with_capacity(MAX_ROUTES);
     let mut transit: Vec<Transit> = Vec::with_capacity(128);
-    let mut sent_segment: Option<Segment> = None;
-    let mut transport_sent = None;
+    let mut flights: Vec<Flight> = Vec::with_capacity(WINDOW);
     let mut paths = crate::path_quality::Paths::default();
-    let mut selected_hop = None;
     let mut selected_at = None;
-    let mut attempts = 0;
     let mut sequence = 0usize;
+    let mut window = 1usize;
+    let mut successes = 0usize;
+    let mut transfer = None;
     let mut send_after = Instant::now();
     let mut assembly: Option<file_transfer::Assembly> = None;
     let mut file_idle = None;
@@ -567,7 +591,7 @@ pub fn run(
     );
     let mut received: Option<Segment> = None;
     let mut receive_until = None;
-    let mut seen_segments = Vec::with_capacity(512);
+    let mut seen_segments = Vec::with_capacity(2048);
     loop {
         if mode == "discover" && Instant::now() >= deadline {
             break;
@@ -607,7 +631,7 @@ pub fn run(
             }
             if let Some((mut segment, mac)) = states[index].segment.take() {
                 let stamp = (segment.source, segment.attempt, segment.kind);
-                if seen_segments.len() < 512 && !seen_segments.iter().any(|(id, _)| *id == stamp) {
+                if seen_segments.len() < 2048 && !seen_segments.iter().any(|(id, _)| *id == stamp) {
                     seen_segments.push((stamp, Instant::now() + Duration::from_secs(10)));
                     if segment.destination == *key.pk {
                         if mode == "receive-file" && segment.kind == transport::DATA {
@@ -678,25 +702,27 @@ pub fn run(
                             }
                             continue;
                         }
-                        if matches!(mode, "send" | "send-file")
-                            && sent_segment
-                                .as_ref()
-                                .is_some_and(|s| segment.acknowledges(s))
-                        {
-                            if let (Some(hop), Some(sent)) = (selected_hop, transport_sent) {
-                                if hop == (index, mac) {
-                                    paths.success(hop, Instant::now().duration_since(sent));
+                        if matches!(mode, "send" | "send-file") {
+                            if let Some(flight) = flights.iter_mut().find(|flight| {
+                                !flight.acknowledged && segment.acknowledges(&flight.segment)
+                            }) {
+                                if flight.hop == Some((index, mac)) {
+                                    paths.success((index, mac), flight.sent.elapsed());
+                                }
+                                flight.acknowledged = true;
+                                successes += 1;
+                                if successes >= window {
+                                    window = (window + 1).min(WINDOW);
+                                    successes = 0;
+                                }
+                                while flights.first().is_some_and(|f| f.acknowledged) {
+                                    flights.remove(0);
+                                }
+                                if sequence == block_count && flights.is_empty() {
+                                    println!("Delivered {} bytes (authenticated ACK)", total_bytes);
+                                    return Ok(());
                                 }
                             }
-                            sequence += 1;
-                            if sequence < block_count {
-                                attempts = 0;
-                                transport_sent = None;
-                                send_after = Instant::now() + Duration::from_millis(120);
-                                continue;
-                            }
-                            println!("Delivered {} bytes (authenticated ACK)", total_bytes);
-                            return Ok(());
                         }
                     } else if mode == "relay" && segment.advance() {
                         if segment.kind == transport::DATA && transit.len() < 128 {
@@ -851,89 +877,113 @@ pub fn run(
         }
         if matches!(mode, "send" | "send-file") {
             let now = Instant::now();
-            if let Some(sent) = transport_sent {
-                if now >= sent + TTL {
-                    if attempts >= 3 {
-                        return Err(io::Error::new(io::ErrorKind::TimedOut, "DATA ACK timeout"));
-                    }
-                    if let Some(hop) = selected_hop {
-                        paths.failure(hop);
-                    }
-                    println!("Retry DATA (attempt {})", attempts + 1);
-                    transport_sent = None;
+            if now < send_after {
+                continue;
+            }
+            let Some(target) = target else {
+                return Err(io::Error::other("missing destination"));
+            };
+            let retry = flights.iter().position(|flight| {
+                !flight.acknowledged && now.duration_since(flight.sent) >= TTL
+            });
+            let (number, attempts, payload) = if let Some(i) = retry {
+                let flight = &flights[i];
+                if flight.attempts >= 3 {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "DATA ACK timeout"));
                 }
-            } else if let Some(target) = target {
-                if now < send_after {
+                if let Some(hop) = flight.hop {
+                    paths.failure(hop);
+                }
+                window = (window / 2).max(1);
+                successes = 0;
+                println!("Retry DATA (attempt {})", flight.attempts + 1);
+                (
+                    flight.segment.sequence as usize,
+                    flight.attempts,
+                    flight.segment.data.clone(),
+                )
+            } else {
+                if sequence >= block_count
+                    || flights.len() >= window
+                    || (sequence == 1 && !flights.is_empty())
+                {
                     continue;
                 }
-                let mut candidates = transport_candidates(&states, target, now);
-                if now < discovery_deadline
-                    && sequence == 0
-                    && attempts == 0
-                    && !candidates.iter().any(|(_, direct)| *direct)
-                {
-                    candidates.clear();
-                }
-                let hop = paths.choose(&candidates, sequence, attempts == 0);
-                let hops = if attempts >= 2
-                    || (sequence == 0
-                        && hop.is_some()
-                        && !candidates.iter().any(|(_, direct)| *direct))
-                {
-                    // Preserve bounded discovery for an unknown remote destination.
-                    candidates.iter().map(|(hop, _)| *hop).collect()
+                let payload = if let Some(file) = &mut source {
+                    file.block(sequence)?
                 } else {
-                    hop.into_iter().collect::<Vec<_>>()
+                    data.unwrap_or_default().to_vec()
                 };
-                if hops.is_empty() && now >= discovery_deadline {
+                (sequence, 0, payload)
+            };
+            let mut candidates = transport_candidates(&states, target, now);
+            if now < discovery_deadline
+                && number == 0
+                && attempts == 0
+                && !candidates.iter().any(|(_, direct)| *direct)
+            {
+                candidates.clear();
+            }
+            let hop = paths.choose(&candidates, number, attempts == 0);
+            let hops = if attempts >= 2
+                || (number == 0 && hop.is_some() && !candidates.iter().any(|(_, direct)| *direct))
+            {
+                candidates.iter().map(|(hop, _)| *hop).collect()
+            } else {
+                hop.into_iter().collect::<Vec<_>>()
+            };
+            if hops.is_empty() {
+                if now >= discovery_deadline {
                     return Err(io::Error::new(
                         io::ErrorKind::TimedOut,
                         "no authenticated next hop",
                     ));
                 }
-                if !hops.is_empty() {
-                    let payload = if let Some(previous) = &sent_segment {
-                        if previous.sequence == sequence as u32 {
-                            previous.data.clone()
-                        } else if let Some(file) = &mut source {
-                            file.block(sequence)?
-                        } else {
-                            data.unwrap_or_default().to_vec()
-                        }
-                    } else if let Some(file) = &mut source {
-                        file.block(sequence)?
-                    } else {
-                        data.unwrap_or_default().to_vec()
-                    };
-                    let segment = Segment::new(
-                        key,
-                        target,
-                        match &sent_segment {
-                            Some(previous) => previous.transfer,
-                            None => identity::random()?,
-                        },
-                        identity::random()?,
-                        sequence as u32,
-                        transport::DATA,
-                        &payload,
-                    )
-                    .ok_or_else(|| io::Error::other("invalid DATA"))?;
-                    selected_hop = if hops.len() == 1 { Some(hops[0]) } else { None };
-                    if selected_hop != selected_at {
-                        if let Some((out, next)) = selected_hop {
-                            eprintln!("Transport path: {} via {:02x?}", links[out].name, next);
-                        }
-                        selected_at = selected_hop;
-                    }
-                    let sent = Instant::now();
-                    for (out, next) in hops {
-                        transmit_segment(&mut states[out], &links[out], next, &segment)?;
-                    }
-                    attempts += 1;
-                    transport_sent = Some(sent);
-                    sent_segment = Some(segment);
-                }
+                continue;
             }
+            let transfer_id = match transfer {
+                Some(id) => id,
+                None => {
+                    let id = identity::random()?;
+                    transfer = Some(id);
+                    id
+                }
+            };
+            let segment = Segment::new(
+                key,
+                target,
+                transfer_id,
+                identity::random()?,
+                number as u32,
+                transport::DATA,
+                &payload,
+            )
+            .ok_or_else(|| io::Error::other("invalid DATA"))?;
+            let selected = if hops.len() == 1 { Some(hops[0]) } else { None };
+            if selected != selected_at {
+                if let Some((out, next)) = selected {
+                    eprintln!("Transport path: {} via {:02x?}", links[out].name, next);
+                }
+                selected_at = selected;
+            }
+            let sent = Instant::now();
+            for (out, next) in hops {
+                transmit_segment(&mut states[out], &links[out], next, &segment)?;
+            }
+            let flight = Flight {
+                segment,
+                sent,
+                hop: selected,
+                attempts: attempts + 1,
+                acknowledged: false,
+            };
+            if let Some(i) = retry {
+                flights[i] = flight;
+            } else {
+                flights.push(flight);
+                sequence += 1;
+            }
+            send_after = Instant::now() + Duration::from_millis(20);
             continue;
         }
         if let Some(target) = target {
