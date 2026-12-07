@@ -334,10 +334,10 @@ impl State {
                     return Ok(());
                 }
                 self.transport_count[bucket] += 1;
-                if let Some(segment) = Segment::decode(p.kind, p.payload) {
-                    if segment.source != id {
-                        self.segment = Some((segment, p.src));
-                    }
+                if let Some(segment) = Segment::decode(p.kind, p.payload)
+                    && segment.source != id
+                {
+                    self.segment = Some((segment, p.src));
                 }
             }
             _ => {}
@@ -720,71 +720,71 @@ pub fn run(
                             }
                             continue;
                         }
-                        if matches!(mode, "send" | "send-file") {
-                            if let Some(flight) = flights.iter_mut().find(|flight| {
+                        if matches!(mode, "send" | "send-file")
+                            && let Some(flight) = flights.iter_mut().find(|flight| {
                                 !flight.acknowledged && segment.acknowledges(&flight.segment)
-                            }) {
-                                if mode == "send-file" && flight.segment.sequence == 0 {
-                                    let Ok(offset) = <[u8; 4]>::try_from(segment.data.as_slice())
-                                    else {
-                                        continue;
-                                    };
-                                    let next = u32::from_be_bytes(offset) as usize;
-                                    if next == 0 || next > block_count {
-                                        continue;
-                                    }
-                                    sequence = next;
-                                    acknowledged_bytes =
-                                        ((next - 1) as u64 * 1024).min(total_bytes);
-                                    if next > 1 {
-                                        eprintln!("Resuming at {acknowledged_bytes} bytes");
-                                    }
-                                } else if !segment.data.is_empty() {
+                            })
+                        {
+                            if mode == "send-file" && flight.segment.sequence == 0 {
+                                let Ok(offset) = <[u8; 4]>::try_from(segment.data.as_slice())
+                                else {
+                                    continue;
+                                };
+                                let next = u32::from_be_bytes(offset) as usize;
+                                if next == 0 || next > block_count {
                                     continue;
                                 }
-                                if flight.hop == Some((index, mac)) {
-                                    paths.success(
-                                        (index, mac),
-                                        flight.sent.elapsed(),
-                                        flight.segment.data.len(),
+                                sequence = next;
+                                acknowledged_bytes =
+                                    ((next - 1) as u64 * 1024).min(total_bytes);
+                                if next > 1 {
+                                    eprintln!("Resuming at {acknowledged_bytes} bytes");
+                                }
+                            } else if !segment.data.is_empty() {
+                                continue;
+                            }
+                            if flight.hop == Some((index, mac)) {
+                                paths.success(
+                                    (index, mac),
+                                    flight.sent.elapsed(),
+                                    flight.segment.data.len(),
+                                );
+                            }
+                            flight.acknowledged = true;
+                            if mode == "send" || flight.segment.sequence != 0 {
+                                acknowledged_bytes += flight.segment.data.len() as u64;
+                            }
+                            if Instant::now() >= recovery_until {
+                                successes += 1;
+                            }
+                            if mode == "send-file"
+                                && flight.attempts == 1
+                                && Instant::now() >= recovery_until
+                            {
+                                pace_acks += 1;
+                                if pace_acks >= 32 {
+                                    pace_ms = pace_ms.saturating_sub(1).max(8);
+                                    pace_acks = 0;
+                                }
+                            }
+                            if successes >= window && Instant::now() >= recovery_until {
+                                window = (window + 1).min(WINDOW);
+                                successes = 0;
+                            }
+                            while flights.first().is_some_and(|f| f.acknowledged) {
+                                flights.remove(0);
+                            }
+                            if sequence == block_count && flights.is_empty() {
+                                if mode == "send-file" {
+                                    paths.report();
+                                    let elapsed = started.elapsed().as_secs_f64();
+                                    let rate = total_bytes as f64 / elapsed.max(0.001) / 1024.0;
+                                    eprintln!(
+                                        "Transfer: {elapsed:.2}s | {rate:.1} KiB/s | retries {retries} | path changes {path_changes}"
                                     );
                                 }
-                                flight.acknowledged = true;
-                                if mode == "send" || flight.segment.sequence != 0 {
-                                    acknowledged_bytes += flight.segment.data.len() as u64;
-                                }
-                                if Instant::now() >= recovery_until {
-                                    successes += 1;
-                                }
-                                if mode == "send-file"
-                                    && flight.attempts == 1
-                                    && Instant::now() >= recovery_until
-                                {
-                                    pace_acks += 1;
-                                    if pace_acks >= 32 {
-                                        pace_ms = pace_ms.saturating_sub(1).max(8);
-                                        pace_acks = 0;
-                                    }
-                                }
-                                if successes >= window && Instant::now() >= recovery_until {
-                                    window = (window + 1).min(WINDOW);
-                                    successes = 0;
-                                }
-                                while flights.first().is_some_and(|f| f.acknowledged) {
-                                    flights.remove(0);
-                                }
-                                if sequence == block_count && flights.is_empty() {
-                                    if mode == "send-file" {
-                                        paths.report();
-                                        let elapsed = started.elapsed().as_secs_f64();
-                                        let rate = total_bytes as f64 / elapsed.max(0.001) / 1024.0;
-                                        eprintln!(
-                                            "Transfer: {elapsed:.2}s | {rate:.1} KiB/s | retries {retries} | path changes {path_changes}"
-                                        );
-                                    }
-                                    println!("Delivered {} bytes (authenticated ACK)", total_bytes);
-                                    return Ok(());
-                                }
+                                println!("Delivered {} bytes (authenticated ACK)", total_bytes);
+                                return Ok(());
                             }
                         }
                     } else if mode == "relay" && segment.advance() {
@@ -815,20 +815,20 @@ pub fn run(
                                     expires: Instant::now() + TTL,
                                 });
                             }
-                        } else if segment.kind == transport::ACK {
-                            if let Some(i) = transit.iter().position(|t| t.matches(&segment)) {
-                                let entry = transit.swap_remove(i);
-                                let (out, next) = entry.ingress;
-                                if (out, next) != (index, mac)
-                                    && states[out].peers.iter().any(|peer| peer.mac == next)
-                                {
-                                    transmit_segment(
-                                        &mut states[out],
-                                        &links[out],
-                                        next,
-                                        &segment,
-                                    )?;
-                                }
+                        } else if segment.kind == transport::ACK
+                            && let Some(i) = transit.iter().position(|t| t.matches(&segment))
+                        {
+                            let entry = transit.swap_remove(i);
+                            let (out, next) = entry.ingress;
+                            if (out, next) != (index, mac)
+                                && states[out].peers.iter().any(|peer| peer.mac == next)
+                            {
+                                transmit_segment(
+                                    &mut states[out],
+                                    &links[out],
+                                    next,
+                                    &segment,
+                                )?;
                             }
                         }
                     }
@@ -1057,10 +1057,10 @@ pub fn run(
             let selected = if hops.len() == 1 { Some(hops[0]) } else { None };
             if selected != selected_at {
                 path_changes += 1;
-                if mode == "send" {
-                    if let Some((out, next)) = selected {
-                        eprintln!("Transport path: {} via {:02x?}", links[out].name, next);
-                    }
+                if mode == "send"
+                    && let Some((out, next)) = selected
+                {
+                    eprintln!("Transport path: {} via {:02x?}", links[out].name, next);
                 }
                 selected_at = selected;
             }
