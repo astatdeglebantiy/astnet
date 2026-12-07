@@ -63,11 +63,20 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Validate multi-hop and cyclic topologies (isolated CI passed)
 - [x] Independent temporary link failure handling (failover and recovery CI passed)
 - [x] Bounded in-memory verified route hints (cache reuse CI passed)
-- [ ] Publish v0.0.3 tag and verify release assets
+- [x] Publish v0.0.3 tag and verify release assets
 - [ ] Verify numbered installation and physical link recovery
 - [x] Validate direct native echo request and reply on hardware
 - [x] Three-node physical routing verified by project owner (DIR-300, automatic next-hop selection)
 - [x] Isolated routing without any IP addresses (CI passed)
+
+## Transport (0.0.4)
+
+- [x] Draft bounded signed DATA/ACK codec and tests (CI pending)
+- [ ] Integrate transport frames with Ethernet parser and relay runtime
+- [ ] Stop-and-wait delivery with fresh attempt IDs and bounded retries
+- [ ] Receiver deduplication and ordered reassembly
+- [ ] Resume interrupted transfers and enforce storage limits
+- [ ] Isolated loss/reordering and physical transfer tests
 
 ## Release tooling
 
