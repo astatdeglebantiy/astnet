@@ -517,12 +517,18 @@ pub fn run(
     let mut transit: Vec<Transit> = Vec::with_capacity(128);
     let mut sent_segment: Option<Segment> = None;
     let mut transport_sent = None;
+    let mut attempts = 0;
+    let mut received: Option<Segment> = None;
+    let mut receive_until = None;
     let mut seen_segments = Vec::with_capacity(256);
     loop {
         if mode == "discover" && Instant::now() >= deadline {
             break;
         }
         let now = Instant::now();
+        if receive_until.is_some_and(|until| now >= until) {
+            return Ok(());
+        }
         for entry in &reverse {
             if entry.cached && entry.expires <= now {
                 routes.retain(|route| route.target != entry.destination);
@@ -555,7 +561,14 @@ pub fn run(
                             && segment.kind == transport::DATA
                             && segment.sequence == 0
                         {
-                            println!("Received DATA: {}", identity::hex(&segment.data));
+                            if let Some(first) = &received {
+                                if !segment.same_block(first) {
+                                    continue;
+                                }
+                            } else {
+                                println!("Received DATA: {}", identity::hex(&segment.data));
+                                receive_until = Some(Instant::now() + Duration::from_secs(12));
+                            }
                             let ack = Segment::new(
                                 key,
                                 segment.source,
@@ -566,10 +579,11 @@ pub fn run(
                                 b"",
                             )
                             .ok_or_else(|| io::Error::other("invalid ACK"))?;
-                            if !transmit_segment(&mut states[index], link, mac, &ack)? {
-                                return Err(io::Error::other("ACK link unavailable"));
+                            transmit_segment(&mut states[index], link, mac, &ack)?;
+                            if received.is_none() {
+                                received = Some(segment);
                             }
-                            return Ok(());
+                            continue;
                         }
                         if mode == "send"
                             && sent_segment
@@ -737,7 +751,11 @@ pub fn run(
             let now = Instant::now();
             if let Some(sent) = transport_sent {
                 if now >= sent + TTL {
-                    return Err(io::Error::new(io::ErrorKind::TimedOut, "DATA ACK timeout"));
+                    if attempts >= 3 {
+                        return Err(io::Error::new(io::ErrorKind::TimedOut, "DATA ACK timeout"));
+                    }
+                    println!("Retry DATA (attempt {})", attempts + 1);
+                    transport_sent = None;
                 }
             } else if let Some(target) = target {
                 let hops = if let Some(route) = direct_route(&states, target, now) {
@@ -757,7 +775,10 @@ pub fn run(
                     let segment = Segment::new(
                         key,
                         target,
-                        identity::random()?,
+                        match &sent_segment {
+                            Some(previous) => previous.transfer,
+                            None => identity::random()?,
+                        },
                         identity::random()?,
                         0,
                         transport::DATA,
@@ -767,6 +788,7 @@ pub fn run(
                     for (out, next) in hops {
                         transmit_segment(&mut states[out], &links[out], next, &segment)?;
                     }
+                    attempts += 1;
                     transport_sent = Some(Instant::now());
                     sent_segment = Some(segment);
                 }

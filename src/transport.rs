@@ -139,6 +139,16 @@ impl Segment {
         true
     }
 
+    pub fn same_block(&self, other: &Self) -> bool {
+        self.kind == DATA
+            && other.kind == DATA
+            && self.source == other.source
+            && self.destination == other.destination
+            && self.transfer == other.transfer
+            && self.sequence == other.sequence
+            && self.data == other.data
+    }
+
     pub fn acknowledges(&self, request: &Self) -> bool {
         self.kind == ACK
             && request.kind == DATA
@@ -168,6 +178,11 @@ mod tests {
         assert!(ack.acknowledges(&data));
         let wrong = Segment::new(&b, *a.pk, transfer, [5; 16], 0, ACK, b"").unwrap();
         assert!(!wrong.acknowledges(&data));
+        let retry = Segment::new(&a, *b.pk, transfer, [5; 16], 0, DATA, b"hello").unwrap();
+        assert!(retry.same_block(&data));
+        assert!(wrong.acknowledges(&retry));
+        let changed = Segment::new(&a, *b.pk, transfer, [5; 16], 0, DATA, b"other").unwrap();
+        assert!(!changed.same_block(&data));
         assert!(data.advance());
         assert!(Segment::decode(DATA, &data.encode()).is_some());
         assert!(Segment::decode(ACK, &data.encode()).is_none());

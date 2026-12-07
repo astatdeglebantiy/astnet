@@ -138,7 +138,21 @@ grep -F "Reply from $(cat "$keys/dst.id")" "$keys/recovered.log"
 stop dst
 start dst receive d0
 sleep 5
-sudo ip netns exec ast-route-src timeout 16 "$bin" send s0 "$(cat "$keys/dst.id")" hello "$keys/src" | tee "$keys/data.log"
+# Drop outgoing ACK frames only, then restore delivery after the first timeout.
+sudo ip netns exec ast-route-dst tc qdisc add dev d0 clsact
+sudo ip netns exec ast-route-dst tc filter add dev d0 egress protocol 0x88b5 u32 match u8 0x07 0xff at 1 action drop
+sudo ip netns exec ast-route-src timeout 25 "$bin" send s0 "$(cat "$keys/dst.id")" hello "$keys/src" > "$keys/data.log" 2>&1 &
+sender=$!
+for attempt in {1..20}; do
+    if grep -qF "Retry DATA" "$keys/data.log"; then
+        break
+    fi
+    sleep 1
+done
+grep -F "Retry DATA" "$keys/data.log"
+sudo ip netns exec ast-route-dst tc qdisc del dev d0 clsact
+wait "$sender"
+cat "$keys/data.log"
 grep -F "Delivered 5 bytes (authenticated ACK)" "$keys/data.log"
-grep -F "Received DATA: 68656c6c6f" "$keys/dst.log"
+test "$(grep -cF "Received DATA: 68656c6c6f" "$keys/dst.log")" -eq 1
 echo "Isolated routing checks passed"
