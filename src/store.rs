@@ -62,7 +62,9 @@ impl Store {
             .open(root)?;
         let metadata = directory.metadata()?;
         if metadata.mode() & 0o077 != 0 || metadata.uid() != fs::metadata("/proc/self")?.uid() {
-            return Err(io::Error::other("store must be private and owned by caller"));
+            return Err(io::Error::other(
+                "store must be private and owned by caller",
+            ));
         }
         Ok(Self {
             root: root.to_owned(),
