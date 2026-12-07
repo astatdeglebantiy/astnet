@@ -551,7 +551,8 @@ pub fn run(
                 if seen_segments.len() < 256 && !seen_segments.iter().any(|(id, _)| *id == stamp) {
                     seen_segments.push((stamp, Instant::now() + Duration::from_secs(60)));
                     if segment.destination == *key.pk {
-                        if mode == "receive" && segment.kind == transport::DATA
+                        if mode == "receive"
+                            && segment.kind == transport::DATA
                             && segment.sequence == 0
                         {
                             println!("Received DATA: {}", identity::hex(&segment.data));
@@ -571,7 +572,9 @@ pub fn run(
                             return Ok(());
                         }
                         if mode == "send"
-                            && sent_segment.as_ref().is_some_and(|s| segment.acknowledges(s))
+                            && sent_segment
+                                .as_ref()
+                                .is_some_and(|s| segment.acknowledges(s))
                         {
                             println!(
                                 "Delivered {} bytes (authenticated ACK)",

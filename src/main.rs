@@ -23,7 +23,9 @@ fn run(
     data: Option<&[u8]>,
 ) -> io::Result<()> {
     let names: Vec<_> = interface.split(',').collect();
-    if names.len() > 8 || (!matches!(mode, "run" | "relay" | "ping" | "send" | "receive") && names.len() != 1) {
+    if names.len() > 8
+        || (!matches!(mode, "run" | "relay" | "ping" | "send" | "receive") && names.len() != 1)
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "run, relay and ping accept up to eight interfaces; listen/discover accept one",
@@ -105,7 +107,13 @@ fn main() -> ExitCode {
             }
         }
         [Some("send"), Some(interface), Some(target), Some(data)]
-        | [Some("send"), Some(interface), Some(target), Some(data), Some(_)] => {
+        | [
+            Some("send"),
+            Some(interface),
+            Some(target),
+            Some(data),
+            Some(_),
+        ] => {
             let result = network::parse_id(target).and_then(|id| {
                 run(
                     "send",
@@ -147,7 +155,14 @@ fn main() -> ExitCode {
             Some(interface),
             Some(_),
         ] => {
-            if let Err(e) = run(mode, interface, args.get(2).copied().flatten(), None, None, None) {
+            if let Err(e) = run(
+                mode,
+                interface,
+                args.get(2).copied().flatten(),
+                None,
+                None,
+                None,
+            ) {
                 eprintln!("astnet: {e}");
                 return ExitCode::FAILURE;
             }
