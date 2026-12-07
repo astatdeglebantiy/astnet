@@ -2,6 +2,7 @@
 #![deny(unsafe_code)]
 
 mod discovery;
+mod file_transfer;
 mod identity;
 #[allow(unsafe_code)]
 mod link;
@@ -12,7 +13,7 @@ use link::Link;
 use network::NodeId;
 use std::{io, path::Path, process::ExitCode};
 
-const HELP: &str = "Usage: astnet <run|relay|listen|discover> <interface[,interface...]> [key-file]\n       astnet ping <interface[,interface...]> <node-id> [key-file]\n       astnet ping <interface> <node-id> --via <relay-id>\n       astnet send <interface> <node-id> <text> [key-file]\n       astnet receive <interface> [key-file]\n       astnet identity <init|show> [key-file]\n       astnet --version";
+const HELP: &str = "Usage: astnet <run|relay|listen|discover> <interface[,interface...]> [key-file]\n       astnet ping <interface[,interface...]> <node-id> [key-file]\n       astnet ping <interface> <node-id> --via <relay-id>\n       astnet send <interface> <node-id> <text> [key-file]\n       astnet receive <interface> [key-file]\n       astnet send-file <interface> <node-id> <path> [key-file]\n       astnet receive-file <interface> <path> [key-file]\n       astnet identity <init|show> [key-file]\n       astnet --version";
 
 fn run(
     mode: &str,
@@ -106,22 +107,43 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
-        [Some("send"), Some(interface), Some(target), Some(data)]
+        [Some("receive-file"), Some(interface), Some(path)]
+        | [Some("receive-file"), Some(interface), Some(path), Some(_)] => {
+            if let Err(e) = run(
+                "receive-file",
+                interface,
+                args.get(3).copied().flatten(),
+                None,
+                None,
+                Some(path.as_bytes()),
+            ) {
+                eprintln!("astnet: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+        [Some(mode @ ("send" | "send-file")), Some(interface), Some(target), Some(data)]
         | [
-            Some("send"),
+            Some(mode @ ("send" | "send-file")),
             Some(interface),
             Some(target),
             Some(data),
             Some(_),
         ] => {
             let result = network::parse_id(target).and_then(|id| {
+                let file;
+                let bytes = if *mode == "send-file" {
+                    file = file_transfer::read(Path::new(data))?;
+                    file.as_slice()
+                } else {
+                    data.as_bytes()
+                };
                 run(
-                    "send",
+                    mode,
                     interface,
                     args.get(4).copied().flatten(),
                     Some(id),
                     None,
-                    Some(data.as_bytes()),
+                    Some(bytes),
                 )
             });
             if let Err(e) = result {

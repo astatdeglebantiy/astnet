@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use crate::{
+    file_transfer,
     identity,
     link::Link,
     network::{self, Envelope, NodeId, ReplayCache},
@@ -305,7 +306,8 @@ impl State {
                 self.echo = Some((envelope, p.kind, p.src));
             }
             (_, transport::DATA | transport::ACK)
-                if p.dst == link.mac && matches!(mode, "relay" | "send" | "receive") =>
+                if p.dst == link.mac
+                    && matches!(mode, "relay" | "send" | "receive" | "send-file" | "receive-file") =>
             {
                 let bucket = usize::from(p.kind == transport::ACK);
                 if !self.peers.iter().any(|peer| peer.mac == p.src)
@@ -522,6 +524,15 @@ pub fn run(
     let mut sent_segment: Option<Segment> = None;
     let mut transport_sent = None;
     let mut attempts = 0;
+    let mut sequence = 0usize;
+    let mut send_after = Instant::now();
+    let mut assembly = file_transfer::Assembly::default();
+    let mut file_idle = None;
+    let blocks = if mode == "send-file" {
+        file_transfer::blocks(data.unwrap_or_default())
+    } else {
+        vec![data.unwrap_or_default().to_vec()]
+    };
     let mut received: Option<Segment> = None;
     let mut receive_until = None;
     let mut seen_segments = Vec::with_capacity(256);
@@ -532,6 +543,12 @@ pub fn run(
         let now = Instant::now();
         if receive_until.is_some_and(|until| now >= until) {
             return Ok(());
+        }
+        if file_idle.is_some_and(|until| now >= until) {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "file receive timeout",
+            ));
         }
         for entry in &reverse {
             if entry.cached && entry.expires <= now {
@@ -561,9 +578,42 @@ pub fn run(
                 if seen_segments.len() < 256 && !seen_segments.iter().any(|(id, _)| *id == stamp) {
                     seen_segments.push((stamp, Instant::now() + Duration::from_secs(60)));
                     if segment.destination == *key.pk {
+                        if mode == "receive-file" && segment.kind == transport::DATA {
+                            if !assembly.accept(&segment) {
+                                continue;
+                            }
+                            if assembly.complete() {
+                                if receive_until.is_none() {
+                                    let path = std::str::from_utf8(data.unwrap_or_default())
+                                        .map_err(io::Error::other)?;
+                                    file_transfer::publish(
+                                        std::path::Path::new(path),
+                                        assembly.bytes(),
+                                    )?;
+                                    println!("Received file: {} bytes", assembly.bytes().len());
+                                    receive_until = Some(Instant::now() + Duration::from_secs(12));
+                                    file_idle = None;
+                                }
+                            } else {
+                                file_idle = Some(Instant::now() + Duration::from_secs(15));
+                            }
+                            let ack = Segment::new(
+                                key,
+                                segment.source,
+                                segment.transfer,
+                                segment.attempt,
+                                segment.sequence,
+                                transport::ACK,
+                                b"",
+                            )
+                            .ok_or_else(|| io::Error::other("invalid ACK"))?;
+                            transmit_segment(&mut states[index], link, mac, &ack)?;
+                            continue;
+                        }
                         if mode == "receive"
                             && segment.kind == transport::DATA
                             && segment.sequence == 0
+                            && !segment.data.starts_with(b"ASTFILE1")
                         {
                             if let Some(first) = &received {
                                 if !segment.same_block(first) {
@@ -589,11 +639,18 @@ pub fn run(
                             }
                             continue;
                         }
-                        if mode == "send"
+                        if matches!(mode, "send" | "send-file")
                             && sent_segment
                                 .as_ref()
                                 .is_some_and(|s| segment.acknowledges(s))
                         {
+                            sequence += 1;
+                            if sequence < blocks.len() {
+                                attempts = 0;
+                                transport_sent = None;
+                                send_after = Instant::now() + Duration::from_millis(120);
+                                continue;
+                            }
                             println!(
                                 "Delivered {} bytes (authenticated ACK)",
                                 data.unwrap_or_default().len()
@@ -751,7 +808,7 @@ pub fn run(
         if states.iter().all(|state| state.retry_at.is_some()) {
             std::thread::sleep(Duration::from_millis(20));
         }
-        if mode == "send" {
+        if matches!(mode, "send" | "send-file") {
             let now = Instant::now();
             if let Some(sent) = transport_sent {
                 if now >= sent + TTL {
@@ -762,6 +819,9 @@ pub fn run(
                     transport_sent = None;
                 }
             } else if let Some(target) = target {
+                if now < send_after {
+                    continue;
+                }
                 let hops = if let Some(route) = direct_route(&states, target, now) {
                     vec![route]
                 } else if now >= discovery_deadline {
@@ -784,9 +844,9 @@ pub fn run(
                             None => identity::random()?,
                         },
                         identity::random()?,
-                        0,
+                        sequence as u32,
                         transport::DATA,
-                        data.unwrap_or_default(),
+                        &blocks[sequence],
                     )
                     .ok_or_else(|| io::Error::other("invalid DATA"))?;
                     for (out, next) in hops {

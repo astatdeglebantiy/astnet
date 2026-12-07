@@ -74,9 +74,9 @@ Use experimental EtherType 0x88B5 on an isolated, owner-authorized LAN. Specify 
 - [x] Draft bounded signed DATA/ACK codec and tests (CI passed)
 - [x] Integrate transport frames with Ethernet parser and relay runtime (CI passed)
 - [x] Single-block text send and hex receive diagnostics (CI passed; direct physical transfer verified by owner)
-- [x] Stop-and-wait single-block delivery with fresh attempt IDs and bounded retries (CI pending)
-- [x] Single-block receiver deduplication during ACK grace period (CI pending)
-- [ ] Ordered multi-block reassembly
+- [x] Stop-and-wait single-block delivery with fresh attempt IDs and bounded retries (CI passed)
+- [x] Single-block receiver deduplication during ACK grace period (CI passed)
+- [x] Ordered multi-block reassembly and atomic file publication (CI pending)
 - [ ] Resume interrupted transfers and enforce storage limits
 - [ ] Isolated loss/reordering and physical transfer tests
 
