@@ -121,7 +121,12 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
-        [Some(mode @ ("send" | "send-file")), Some(interface), Some(target), Some(data)]
+        [
+            Some(mode @ ("send" | "send-file")),
+            Some(interface),
+            Some(target),
+            Some(data),
+        ]
         | [
             Some(mode @ ("send" | "send-file")),
             Some(interface),

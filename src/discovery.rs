@@ -2,8 +2,7 @@
 #![forbid(unsafe_code)]
 
 use crate::{
-    file_transfer,
-    identity,
+    file_transfer, identity,
     link::Link,
     network::{self, Envelope, NodeId, ReplayCache},
     packet::{self, BROADCAST, CONFIRM, CONFIRM_LEN, HELLO, HELLO_LEN, REPLY, REPLY_LEN},
@@ -307,7 +306,10 @@ impl State {
             }
             (_, transport::DATA | transport::ACK)
                 if p.dst == link.mac
-                    && matches!(mode, "relay" | "send" | "receive" | "send-file" | "receive-file") =>
+                    && matches!(
+                        mode,
+                        "relay" | "send" | "receive" | "send-file" | "receive-file"
+                    ) =>
             {
                 let bucket = usize::from(p.kind == transport::ACK);
                 if !self.peers.iter().any(|peer| peer.mac == p.src)
