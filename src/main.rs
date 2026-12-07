@@ -14,7 +14,7 @@ use link::Link;
 use network::NodeId;
 use std::{io, path::Path, process::ExitCode};
 
-const HELP: &str = "Usage: astnet <run|relay|listen|discover> <interface[,interface...]> [key-file]\n       astnet ping <interface[,interface...]> <node-id> [key-file]\n       astnet ping <interface> <node-id> --via <relay-id>\n       astnet send <interface> <node-id> <text> [key-file]\n       astnet receive <interface> [key-file]\n       astnet send-file <interface> <node-id> <path> [key-file]\n       astnet receive-file <interface> <path> [key-file]\n       astnet identity <init|show> [key-file]\n       astnet --version";
+const HELP: &str = "Usage: astnet <run|relay|listen|discover> <interface[,interface...]> [key-file]\n       astnet ping <interface[,interface...]> <node-id> [key-file]\n       astnet ping <interface> <node-id> --via <relay-id>\n       astnet send <interface> <node-id> <text> [key-file]\n       astnet receive <interface> [key-file]\n       astnet send-file <interface[,interface...]> <node-id> <path> [key-file]\n       astnet receive-file <interface[,interface...]> <path> [key-file]\n       astnet identity <init|show> [key-file]\n       astnet --version";
 
 fn run(
     mode: &str,
@@ -26,11 +26,14 @@ fn run(
 ) -> io::Result<()> {
     let names: Vec<_> = interface.split(',').collect();
     if names.len() > 8
-        || (!matches!(mode, "run" | "relay" | "ping" | "send" | "receive") && names.len() != 1)
+        || (!matches!(
+            mode,
+            "run" | "relay" | "ping" | "send" | "receive" | "send-file" | "receive-file"
+        ) && names.len() != 1)
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "run, relay and ping accept up to eight interfaces; listen/discover accept one",
+            "run, relay, ping and transfer modes accept up to eight interfaces; listen/discover accept one",
         ));
     }
     let mut links = Vec::with_capacity(names.len());

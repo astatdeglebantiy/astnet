@@ -584,6 +584,8 @@ pub fn run(
     let mut sequence = 0usize;
     let mut window = 1usize;
     let mut successes = 0usize;
+    let mut pace_ms = 20u64;
+    let mut pace_acks = 0usize;
     let mut transfer = None;
     let mut send_after = Instant::now();
     let mut assembly: Option<file_transfer::Assembly> = None;
@@ -601,7 +603,7 @@ pub fn run(
     );
     let mut received: Option<Segment> = None;
     let mut receive_until = None;
-    let mut seen_segments = Vec::with_capacity(2048);
+    let mut seen_segments = Vec::with_capacity(4096);
     loop {
         if mode == "discover" && Instant::now() >= deadline {
             break;
@@ -641,7 +643,7 @@ pub fn run(
             }
             if let Some((mut segment, mac)) = states[index].segment.take() {
                 let stamp = (segment.source, segment.attempt, segment.kind);
-                if seen_segments.len() < 2048 && !seen_segments.iter().any(|(id, _)| *id == stamp) {
+                if seen_segments.len() < 4096 && !seen_segments.iter().any(|(id, _)| *id == stamp) {
                     seen_segments.push((stamp, Instant::now() + Duration::from_secs(10)));
                     if segment.destination == *key.pk {
                         if mode == "receive-file" && segment.kind == transport::DATA {
@@ -717,13 +719,24 @@ pub fn run(
                                 !flight.acknowledged && segment.acknowledges(&flight.segment)
                             }) {
                                 if flight.hop == Some((index, mac)) {
-                                    paths.success((index, mac), flight.sent.elapsed());
+                                    paths.success(
+                                        (index, mac),
+                                        flight.sent.elapsed(),
+                                        flight.segment.data.len(),
+                                    );
                                 }
                                 flight.acknowledged = true;
                                 if mode == "send" || flight.segment.sequence != 0 {
                                     acknowledged_bytes += flight.segment.data.len() as u64;
                                 }
                                 successes += 1;
+                                if mode == "send-file" && flight.attempts == 1 {
+                                    pace_acks += 1;
+                                    if pace_acks >= 32 {
+                                        pace_ms = pace_ms.saturating_sub(1).max(8);
+                                        pace_acks = 0;
+                                    }
+                                }
                                 if successes >= window {
                                     window = (window + 1).min(WINDOW);
                                     successes = 0;
@@ -733,6 +746,7 @@ pub fn run(
                                 }
                                 if sequence == block_count && flights.is_empty() {
                                     if mode == "send-file" {
+                                        paths.report();
                                         let elapsed = started.elapsed().as_secs_f64();
                                         let rate = total_bytes as f64 / elapsed.max(0.001) / 1024.0;
                                         eprintln!(
@@ -902,7 +916,7 @@ pub fn run(
                     / now.duration_since(last_progress).as_secs_f64()
                     / 1024.0;
                 eprintln!(
-                    "Progress: {acknowledged_bytes}/{total_bytes} bytes | {rate:.1} KiB/s | window {window} | retries {retries} | path changes {path_changes}"
+                    "Progress: {acknowledged_bytes}/{total_bytes} bytes | {rate:.1} KiB/s | window {window} | pace {pace_ms}ms | retries {retries} | path changes {path_changes}"
                 );
                 last_progress = now;
                 last_bytes = acknowledged_bytes;
@@ -925,6 +939,8 @@ pub fn run(
                     paths.failure(hop);
                 }
                 window = (window / 2).max(1);
+                pace_ms = (pace_ms * 2).min(120);
+                pace_acks = 0;
                 successes = 0;
                 retries += 1;
                 println!("Retry DATA (attempt {})", flight.attempts + 1);
@@ -955,7 +971,17 @@ pub fn run(
             {
                 candidates.clear();
             }
-            let hop = paths.choose(&candidates, number, attempts == 0);
+            let occupied: Vec<_> = candidates
+                .iter()
+                .map(|(hop, _)| {
+                    let count = flights
+                        .iter()
+                        .filter(|f| !f.acknowledged && f.hop == Some(*hop))
+                        .count();
+                    (*hop, count)
+                })
+                .collect();
+            let hop = paths.choose(&candidates, number, attempts == 0, &occupied);
             let hops = if attempts >= 2
                 || (number == 0 && hop.is_some() && !candidates.iter().any(|(_, direct)| *direct))
             {
@@ -1017,7 +1043,7 @@ pub fn run(
                 flights.push(flight);
                 sequence += 1;
             }
-            send_after = Instant::now() + Duration::from_millis(20);
+            send_after = Instant::now() + Duration::from_millis(pace_ms);
             continue;
         }
         if let Some(target) = target {

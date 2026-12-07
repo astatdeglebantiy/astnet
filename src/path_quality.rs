@@ -13,6 +13,8 @@ struct Quality {
     rtt_us: u64,
     penalty: u64,
     samples: u32,
+    bytes: u64,
+    elapsed_us: u64,
 }
 
 #[derive(Default)]
@@ -34,11 +36,13 @@ impl Paths {
             rtt_us: 0,
             penalty: 0,
             samples: 0,
+            bytes: 0,
+            elapsed_us: 0,
         });
         self.entries.last_mut().unwrap()
     }
 
-    pub fn success(&mut self, hop: Hop, elapsed: Duration) {
+    pub fn success(&mut self, hop: Hop, elapsed: Duration, bytes: usize) {
         let sample = elapsed.as_micros().clamp(1, 3_000_000) as u64;
         let entry = self.entry(hop);
         entry.rtt_us = if entry.samples == 0 {
@@ -48,6 +52,23 @@ impl Paths {
         };
         entry.samples = entry.samples.saturating_add(1);
         entry.penalty /= 2;
+        entry.bytes = entry.bytes.saturating_add(bytes as u64);
+        entry.elapsed_us = entry.elapsed_us.saturating_add(sample);
+    }
+
+    pub fn report(&self) {
+        for entry in &self.entries {
+            let rate = entry.bytes as f64 * 1_000_000.0 / entry.elapsed_us.max(1) as f64 / 1024.0;
+            eprintln!(
+                "Path {} via {:02x?}: RTT {:.2} ms | ACK samples {} | service rate {:.1} KiB/s | penalty {} ms",
+                entry.hop.0,
+                entry.hop.1,
+                entry.rtt_us as f64 / 1000.0,
+                entry.samples,
+                rate,
+                entry.penalty / 1000
+            );
+        }
     }
 
     pub fn failure(&mut self, hop: Hop) {
@@ -60,6 +81,7 @@ impl Paths {
         candidates: &[(Hop, bool)],
         sequence: usize,
         explore: bool,
+        occupied: &[(Hop, usize)],
     ) -> Option<Hop> {
         if candidates.is_empty() {
             return None;
@@ -98,7 +120,11 @@ impl Paths {
                         } else {
                             entry.rtt_us
                         };
-                        rtt + entry.penalty
+                        let queued = occupied
+                            .iter()
+                            .find(|(candidate, _)| candidate == hop)
+                            .map_or(0, |(_, count)| *count as u64);
+                        rtt * (queued + 1) + entry.penalty
                     })
             })
             .map(|(hop, _)| *hop)
@@ -115,12 +141,13 @@ mod tests {
         let b = (1, [2; 6]);
         let candidates = [(a, true), (b, false)];
         let mut paths = Paths::default();
-        assert_eq!(paths.choose(&candidates, 0, true), Some(a));
-        paths.success(a, Duration::from_millis(80));
-        paths.success(b, Duration::from_millis(10));
-        assert_eq!(paths.choose(&candidates, 1, true), Some(b));
+        assert_eq!(paths.choose(&candidates, 0, true, &[]), Some(a));
+        paths.success(a, Duration::from_millis(80), 1024);
+        paths.success(b, Duration::from_millis(10), 1024);
+        assert_eq!(paths.choose(&candidates, 1, true, &[]), Some(b));
+        assert_eq!(paths.choose(&candidates, 2, false, &[(b, 8)]), Some(a));
         paths.failure(b);
-        assert_eq!(paths.choose(&candidates, 2, false), Some(a));
-        assert_eq!(paths.choose(&candidates, 16, true), Some(a));
+        assert_eq!(paths.choose(&candidates, 2, false, &[]), Some(a));
+        assert_eq!(paths.choose(&candidates, 16, true, &[]), Some(a));
     }
 }

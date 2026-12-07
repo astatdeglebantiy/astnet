@@ -186,4 +186,12 @@ if sudo ip netns exec ast-route-dst timeout 3 "$bin" receive-file d0 "$keys/outp
 fi
 grep -F "output already exists:" "$keys/existing.log"
 sudo cmp "$keys/input.bin" "$keys/output.bin"
+join src s1 dst d1
+sudo ip netns exec ast-route-src tc qdisc add dev s1 root netem delay 45ms
+sudo ip netns exec ast-route-dst "$bin" receive-file d0,d1 "$keys/multi.bin" "$keys/dst" > "$keys/multi-recv.log" 2>&1 &
+sleep 5
+sudo ip netns exec ast-route-src timeout 45 "$bin" send-file s0,s1 "$(cat "$keys/dst.id")" "$keys/input.bin" "$keys/src" > "$keys/multi-send.log" 2>&1
+cat "$keys/multi-send.log"
+grep -F "Delivered 131072 bytes (authenticated ACK)" "$keys/multi-send.log"
+sudo cmp "$keys/input.bin" "$keys/multi.bin"
 echo "Isolated routing checks passed"
