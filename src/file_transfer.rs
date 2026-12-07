@@ -121,7 +121,9 @@ impl Assembly {
         check_output(path)?;
         let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
         let parent = parent.unwrap_or_else(|| Path::new("."));
-        let name = path.file_name().ok_or_else(|| io::Error::other("missing output name"))?;
+        let name = path
+            .file_name()
+            .ok_or_else(|| io::Error::other("missing output name"))?;
         let mut sidecar = name.to_os_string();
         sidecar.push(".astnet-part");
         let directory = parent.join(sidecar);
@@ -163,7 +165,9 @@ impl Assembly {
         }) {
             Ok(bytes) => {
                 if bytes.len() != identity.len() + 8 || !bytes.starts_with(&identity) {
-                    return Err(io::Error::other("checkpoint belongs to another file or sender"));
+                    return Err(io::Error::other(
+                        "checkpoint belongs to another file or sender",
+                    ));
                 }
                 let offset = u64::from_be_bytes(bytes[identity.len()..].try_into().unwrap());
                 if offset > size
@@ -276,7 +280,9 @@ impl Assembly {
             return Err(io::Error::other("incomplete file"));
         }
         if digest(&mut self.file)? != self.manifest.data[12..] {
-            return Err(io::Error::other("file SHA-512 mismatch; discard checkpoint"));
+            return Err(io::Error::other(
+                "file SHA-512 mismatch; discard checkpoint",
+            ));
         }
         self.file.sync_all()?;
         fs::hard_link(&self.temporary, &self.output)?;

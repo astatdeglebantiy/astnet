@@ -725,7 +725,8 @@ pub fn run(
                                 !flight.acknowledged && segment.acknowledges(&flight.segment)
                             }) {
                                 if mode == "send-file" && flight.segment.sequence == 0 {
-                                    let Ok(offset) = <[u8; 4]>::try_from(segment.data.as_slice()) else {
+                                    let Ok(offset) = <[u8; 4]>::try_from(segment.data.as_slice())
+                                    else {
                                         continue;
                                     };
                                     let next = u32::from_be_bytes(offset) as usize;
@@ -733,7 +734,8 @@ pub fn run(
                                         continue;
                                     }
                                     sequence = next;
-                                    acknowledged_bytes = ((next - 1) as u64 * 1024).min(total_bytes);
+                                    acknowledged_bytes =
+                                        ((next - 1) as u64 * 1024).min(total_bytes);
                                     if next > 1 {
                                         eprintln!("Resuming at {acknowledged_bytes} bytes");
                                     }
